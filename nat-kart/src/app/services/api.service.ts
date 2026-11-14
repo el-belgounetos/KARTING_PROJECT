@@ -20,8 +20,17 @@ export class ApiService {
         });
     }
 
+    getApiBaseUrl(): string {
+        return this.baseUrl;
+    }
+
     get<T>(endpoint: string): Observable<T | null> {
         return this.http.get<T>(`${this.baseUrl}/${endpoint}`)
+            .pipe(this.handleErrorOperator<T>());
+    }
+
+    getExternal<T>(url: string): Observable<T | null> {
+        return this.http.get<T>(url)
             .pipe(this.handleErrorOperator<T>());
     }
 

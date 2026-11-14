@@ -221,18 +221,60 @@
                 </p-tabpanel>
                 <!-- QR Code Tab -->
                 <p-tabpanel value="3">
-                    <div class="p-6 max-w-2xl mx-auto">
+                    <div class="p-6 max-w-4xl mx-auto">
                         <section class="admin-section">
                             <h2 class="text-2xl font-semibold mb-4 text-center">QR Code - Classement</h2>
                             <p class="text-gray-600 mb-6 text-center">
                                 Scannez ce QR code avec un mobile pour accéder au classement
                             </p>
 
-                            <div class="flex justify-center">
-                                <img [src]="'http://localhost:8080/api/admin/qrcode'" alt="QR Code pour le classement"
-                                    class="border-4 border-white/20 rounded-lg shadow-lg"
-                                    style="width: 300px; height: 300px;" />
+                            <div class="flex flex-wrap justify-center gap-2 mb-6">
+                                <p-button label="Local (Wi-Fi)" icon="pi pi-wifi"
+                                    [outlined]="qrMode() !== 'local'"
+                                    (onClick)="setQrMode('local')" />
+                                <p-button label="Distant (Miroir)" icon="pi pi-globe"
+                                    [outlined]="qrMode() !== 'remote'"
+                                    [disabled]="!mirrorStatus()?.remoteQrAvailable"
+                                    (onClick)="setQrMode('remote')" />
+                                <p-button label="Les deux" icon="pi pi-qrcode"
+                                    [outlined]="qrMode() !== 'both'"
+                                    [disabled]="!mirrorStatus()?.remoteQrAvailable"
+                                    (onClick)="setQrMode('both')" />
                             </div>
+
+                            <div class="flex flex-wrap justify-center gap-8">
+                                @if (qrMode() === 'local' || qrMode() === 'both') {
+                                <div class="flex flex-col items-center gap-2">
+                                    <span class="font-semibold">Réseau local (Wi-Fi)</span>
+                                    <img [src]="getQrCodeUrl('local')" alt="QR Code local pour le classement"
+                                        class="border-4 border-white/20 rounded-lg shadow-lg"
+                                        style="width: 300px; height: 300px;" />
+                                </div>
+                                }
+                                @if ((qrMode() === 'remote' || qrMode() === 'both') && mirrorStatus()?.remoteQrAvailable) {
+                                <div class="flex flex-col items-center gap-2">
+                                    <span class="font-semibold">Accès distant (4G/Internet)</span>
+                                    <img [src]="getQrCodeUrl('remote')" alt="QR Code distant pour le classement"
+                                        class="border-4 border-white/20 rounded-lg shadow-lg"
+                                        style="width: 300px; height: 300px;" />
+                                    <small class="text-gray-500">{{ mirrorStatus()?.publicUrl }}</small>
+                                </div>
+                                }
+                            </div>
+
+                            @if (mirrorStatus()?.pushConfigured) {
+                            <div class="mt-6 flex flex-col items-center gap-2">
+                                <p-button label="Synchroniser le miroir maintenant" icon="pi pi-refresh"
+                                    [loading]="mirrorSyncing()" severity="secondary"
+                                    (onClick)="syncMirrorNow()" />
+                                @if (mirrorStatus()?.lastSyncAt) {
+                                <small class="text-gray-500">
+                                    Dernière synchro : {{ mirrorStatus()?.lastSyncAt }}
+                                    ({{ mirrorStatus()?.lastSyncSuccess ? 'OK' : 'Hors ligne / Échec' }})
+                                </small>
+                                }
+                            </div>
+                            }
                         </section>
                     </div>
                 </p-tabpanel>

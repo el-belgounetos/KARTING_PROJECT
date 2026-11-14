@@ -1,8 +1,11 @@
 
 package fr.eb.tournament.controller;
 
+import fr.eb.tournament.config.MirrorProperties;
+import fr.eb.tournament.dto.MirrorStatusDTO;
 import fr.eb.tournament.dto.TournamentConfigDTO;
 import fr.eb.tournament.dto.TeamStatsDTO;
+import fr.eb.tournament.service.MirrorSyncService;
 import fr.eb.tournament.service.PlayerService;
 import fr.eb.tournament.service.TeamService;
 import fr.eb.tournament.service.TournamentConfigService;
@@ -18,11 +21,14 @@ public class AdminController {
     public static final String LOCALHOST_HOSTNAME = "localhost";
     public static final String LOCALHOST_IPV4 = "127.0.0.1";
     public static final String RANKING_PATH = "/ranking";
+    public static final String QR_MODE_REMOTE = "remote";
 
     private final PlayerService playerService;
     private final TeamService teamService;
     private final TournamentConfigService tournamentConfigService;
-	private final QRCodeService qrCodeService;
+    private final QRCodeService qrCodeService;
+    private final MirrorProperties mirrorProperties;
+    private final MirrorSyncService mirrorSyncService;
 
 	@Value("${frontend.url}")
 	private String frontendUrl;
@@ -37,11 +43,15 @@ public class AdminController {
             PlayerService playerService,
             TeamService teamService,
             TournamentConfigService tournamentConfigService,
-			QRCodeService qrCodeService) {
+            QRCodeService qrCodeService,
+            MirrorProperties mirrorProperties,
+            MirrorSyncService mirrorSyncService) {
         this.playerService = playerService;
         this.teamService = teamService;
         this.tournamentConfigService = tournamentConfigService;
-		this.qrCodeService = qrCodeService;
+        this.qrCodeService = qrCodeService;
+        this.mirrorProperties = mirrorProperties;
+        this.mirrorSyncService = mirrorSyncService;
     }
 
     @PostMapping("/generate-players/{count}")
@@ -91,22 +101,41 @@ public class AdminController {
     public TournamentConfigDTO updateTournamentConfig(@Valid @RequestBody TournamentConfigDTO configDTO) {
         return tournamentConfigService.updateConfig(configDTO);
     }
-	// ========== QR Code Endpoint ==========
+	// ========== Mirror & QR Code Endpoints ==========
+
+	@GetMapping("/mirror/status")
+	public MirrorStatusDTO getMirrorStatus() {
+		return mirrorSyncService.getStatus();
+	}
+
+	@PostMapping("/mirror/sync")
+	public MirrorStatusDTO triggerMirrorSync() {
+		return mirrorSyncService.syncNow();
+	}
 
 	@GetMapping("/qrcode")
-	public org.springframework.http.ResponseEntity<byte[]> generateQRCode() {
+	public org.springframework.http.ResponseEntity<byte[]> generateQRCode(
+			@RequestParam(defaultValue = "local") String mode) {
 		try {
-			// Utilise l'URL du frontend configurée dans application.yml
-			String rankingUrl = frontendUrl + RANKING_PATH;
-			
-			// Si l'URL contient localhost ou 127.0.0.1, la remplacer par le hostname de la machine
-			// pour permettre l'accès depuis d'autres appareils (mobiles)
-			if (rankingUrl.contains(LOCALHOST_HOSTNAME) || rankingUrl.contains(LOCALHOST_IPV4)) {
-				String hostname = java.net.InetAddress.getLocalHost().getHostName();
-				rankingUrl = rankingUrl.replace(LOCALHOST_HOSTNAME, hostname);
-				rankingUrl = rankingUrl.replace(LOCALHOST_IPV4, hostname);
+			String rankingUrl;
+			if (QR_MODE_REMOTE.equalsIgnoreCase(mode)) {
+				if (!mirrorProperties.isRemoteQrAvailable()) {
+					return org.springframework.http.ResponseEntity.badRequest().build();
+				}
+				rankingUrl = mirrorProperties.getPublicUrl().trim();
+			} else {
+				// Utilise l'URL du frontend configurée dans application.yml
+				rankingUrl = frontendUrl + RANKING_PATH;
+
+				// Si l'URL contient localhost ou 127.0.0.1, la remplacer par le hostname de la machine
+				// pour permettre l'accès depuis d'autres appareils (mobiles)
+				if (rankingUrl.contains(LOCALHOST_HOSTNAME) || rankingUrl.contains(LOCALHOST_IPV4)) {
+					String hostname = java.net.InetAddress.getLocalHost().getHostName();
+					rankingUrl = rankingUrl.replace(LOCALHOST_HOSTNAME, hostname);
+					rankingUrl = rankingUrl.replace(LOCALHOST_IPV4, hostname);
+				}
 			}
-			
+
 			byte[] qrCode = qrCodeService.generateQRCode(rankingUrl, qrCodeWidth, qrCodeHeight);
 			org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
 			headers.setContentType(org.springframework.http.MediaType.IMAGE_PNG);

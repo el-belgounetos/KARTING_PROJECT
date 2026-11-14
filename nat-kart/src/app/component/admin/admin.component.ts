@@ -31,6 +31,18 @@ interface TournamentConfig {
     allowTeamLogoReuse: boolean;
 }
 
+interface MirrorStatus {
+    enabled: boolean;
+    pushConfigured: boolean;
+    remoteQrAvailable: boolean;
+    publicUrl: string;
+    lastSyncSuccess: boolean | null;
+    lastSyncAt: string | null;
+    lastError: string | null;
+}
+
+type QrDisplayMode = 'local' | 'remote' | 'both';
+
 @Component({
     selector: 'app-admin',
     standalone: true,
@@ -66,6 +78,11 @@ export class AdminComponent implements OnInit {
     // Tab selection
     selectedTabIndex = signal<string | number | undefined>("0");
 
+    // QR Code & optional remote mirror
+    qrMode = signal<QrDisplayMode>('local');
+    mirrorStatus = signal<MirrorStatus | null>(null);
+    mirrorSyncing = signal<boolean>(false);
+
     private apiService = inject(ApiService);
     private loadingService = inject(LoadingService);
     private notificationService = inject(NotificationService);
@@ -77,6 +94,7 @@ export class AdminComponent implements OnInit {
         this.loadStats();
         this.loadTeamStats();
         this.loadTournamentConfig();
+        this.loadMirrorStatus();
     }
 
     loadStats() {
@@ -258,5 +276,46 @@ export class AdminComponent implements OnInit {
 
     updateTournamentConfigPartial(updates: Partial<TournamentConfig>) {
         this.tournamentConfig.update(current => ({ ...current, ...updates }));
+    }
+
+    loadMirrorStatus() {
+        this.apiService.get<MirrorStatus>('admin/mirror/status')
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: (status) => {
+                    this.mirrorStatus.set(status);
+                },
+                error: () => {
+                    // Error handled by ApiService
+                }
+            });
+    }
+
+    setQrMode(mode: QrDisplayMode) {
+        this.qrMode.set(mode);
+    }
+
+    getQrCodeUrl(mode: 'local' | 'remote'): string {
+        return `${this.apiService.getApiBaseUrl()}/admin/qrcode?mode=${mode}`;
+    }
+
+    syncMirrorNow() {
+        this.mirrorSyncing.set(true);
+        this.apiService.post<MirrorStatus>('admin/mirror/sync', {})
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: (status) => {
+                    this.mirrorStatus.set(status);
+                    this.mirrorSyncing.set(false);
+                    if (status?.lastSyncSuccess) {
+                        this.notificationService.success('Miroir', 'Classement synchronisé à distance.');
+                    } else {
+                        this.notificationService.error('Miroir', status?.lastError || 'Échec de synchronisation.');
+                    }
+                },
+                error: () => {
+                    this.mirrorSyncing.set(false);
+                }
+            });
     }
 }

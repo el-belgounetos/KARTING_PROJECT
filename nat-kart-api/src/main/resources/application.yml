@@ -28,3 +28,12 @@ image:
 # Frontend configuration
 frontend:
   url: http://localhost:4200
+
+# Optional read-only remote mirror (local DB remains single source of truth)
+mirror:
+  enabled: ${MIRROR_ENABLED:false}
+  push-url: ${MIRROR_PUSH_URL:}
+  public-url: ${MIRROR_PUBLIC_URL:}
+  auth-token: ${MIRROR_AUTH_TOKEN:}
+  timeout-ms: ${MIRROR_TIMEOUT_MS:2500}
+  snapshot-file-name: ${MIRROR_SNAPSHOT_FILE_NAME:ranking.json}

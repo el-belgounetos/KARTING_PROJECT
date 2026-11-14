@@ -3,12 +3,14 @@ package fr.eb.tournament.service;
 import fr.eb.tournament.dto.RankingDTO;
 import fr.eb.tournament.entity.PlayerEntity;
 import fr.eb.tournament.entity.RankingEntity;
+import fr.eb.tournament.event.RankingUpdatedEvent;
 import fr.eb.tournament.repository.HistoryRepository;
 import fr.eb.tournament.repository.PlayerRepository;
 import fr.eb.tournament.repository.RankingRepository;
 import fr.eb.tournament.exception.ResourceNotFoundException;
 import fr.eb.tournament.mapper.RankingMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +28,7 @@ public class RankingService {
     private final PlayerRepository playerRepository;
     private final HistoryRepository historyRepository;
     private final RankingMapper rankingMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Get all rankings sorted by points (highest first).
@@ -172,6 +175,7 @@ public class RankingService {
         }
 
         rankingRepository.saveAll(rankings);
+        eventPublisher.publishEvent(new RankingUpdatedEvent());
     }
 
     /**

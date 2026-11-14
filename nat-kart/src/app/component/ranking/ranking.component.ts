@@ -10,8 +10,14 @@ import { InputIconModule } from 'primeng/inputicon';
 import { ApiService } from '../../services/api.service';
 import { RankingService } from '../../services/ranking.service';
 import { ImageService } from '../../services/image.service';
+import { environment } from '../../../environments/environment';
 import { interval } from 'rxjs';
 import { startWith } from 'rxjs/operators';
+
+interface RankingSnapshotPayload {
+  updatedAt?: string;
+  ranks?: RankingDTO[];
+}
 
 @Component({
   selector: 'app-ranking',
@@ -41,7 +47,26 @@ export class RankingComponent implements OnInit {
       });
   }
 
+  private resolveMirrorSnapshotUrl(): string {
+    const queryUrl = typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('mirror')?.trim() ?? ''
+      : '';
+    return queryUrl || environment.mirrorSnapshotUrl || '';
+  }
+
   public getAllRanks() {
+    const mirrorUrl = this.resolveMirrorSnapshotUrl();
+    if (mirrorUrl) {
+      this.apiService.getExternal<RankingSnapshotPayload | RankingDTO[]>(mirrorUrl).subscribe(payload => {
+        if (!payload) {
+          return;
+        }
+        const ranksData = Array.isArray(payload) ? payload : (payload.ranks ?? []);
+        this.ranks.set(this.rankingService.sortByRanking(ranksData));
+      });
+      return;
+    }
+
     this.apiService.get<RankingDTO[]>('ranks').subscribe(ranksData => {
       if (ranksData) {
         this.ranks.set(this.rankingService.sortByRanking(ranksData));

@@ -58,4 +58,40 @@ class ConsoleDiscoveryServiceTest {
                 eq(Map.of()));
         verify(matchValidationService).stageResults(eq(created.getStationId()), any(MatchResultValidationDTO.class));
     }
+
+    @Test
+    void beaconPayload_manualRegistration_and_stagedResults() {
+        discoveryService.processBeaconPayload(
+                "{\"station_id\":\"snes-1\",\"port\":9090,\"host\":\"192.168.1.50\",\"console_name\":\"SNES\",\"game_title\":\"SMK\",\"discipline\":\"RACING\"}",
+                "127.0.0.1");
+        discoveryService.processBeaconPayload(
+                "{\"station_id\":\"snes-1\",\"console_name\":\"SNES\",\"game_title\":\"SMK 2\"}",
+                "127.0.0.1");
+        discoveryService.processBeaconPayload("not-json", "127.0.0.1");
+
+        assertEquals(1, discoveryService.getAllDiscoveredConsoles().size());
+        DiscoveredConsoleDTO found = discoveryService.getConsoleById("snes-1").orElseThrow();
+        assertEquals("SMK 2", found.getDetectedGameTitle());
+
+        discoveryService.getStagedResults("snes-1");
+        verify(matchValidationService).getOrCreateStagedResults(
+                eq("snes-1"), eq("SMK 2"), eq(4), any(), any());
+
+        MatchResultValidationDTO validation = MatchResultValidationDTO.builder()
+                .stationId("snes-1")
+                .build();
+        discoveryService.updateStagedResults("snes-1", validation);
+        verify(matchValidationService).stageResults("snes-1", validation);
+
+        DiscoveredConsoleDTO committed = discoveryService.commitMatchResults(validation);
+        assertEquals("snes-1", committed.getStationId());
+        verify(matchValidationService).commitMatchResults(validation);
+
+        DiscoveredConsoleDTO manualDto = DiscoveredConsoleDTO.builder().stationName("Manual").build();
+        discoveryService.registerManual(manualDto);
+        assertNotNull(manualDto.getStationId());
+        assertEquals(ConsoleDiscoveryService.STATUS_DISCOVERED, manualDto.getStatus());
+
+        discoveryService.stopListener();
+    }
 }

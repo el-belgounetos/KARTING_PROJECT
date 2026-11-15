@@ -1,143 +1,196 @@
 package fr.eb.tournament.service;
 
 import fr.eb.tournament.dto.PlayerDTO;
+import fr.eb.tournament.dto.PlayerStatsDTO;
+import fr.eb.tournament.dto.TournamentConfigDTO;
 import fr.eb.tournament.entity.PlayerEntity;
-import fr.eb.tournament.repository.PlayerRepository;
+import fr.eb.tournament.entity.TeamEntity;
 import fr.eb.tournament.mapper.PlayerMapper;
+import fr.eb.tournament.repository.PlayerRepository;
+import fr.eb.tournament.repository.TeamRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
-/**
- * Unit tests for PlayerService.
- */
 @ExtendWith(MockitoExtension.class)
 class PlayerServiceTest {
 
-    @Mock
-    private PlayerRepository playerRepository;
+    private static final long PLAYER_ID = 10L;
+    private static final long TEAM_ID = 5L;
+    private static final long TOTAL_PLAYERS = 8L;
+    private static final long WITH_AVATAR = 5L;
 
     @Mock
     private CharacterService characterService;
-
     @Mock
     private RankingService rankingService;
-
     @Mock
     private HistoryService historyService;
-
     @Mock
-    private TournamentConfigService tournamentConfigService;
-
+    private PlayerRepository playerRepository;
     @Mock
     private PlayerMapper playerMapper;
-
     @Mock
-    private fr.eb.tournament.repository.TeamRepository teamRepository;
+    private TournamentConfigService tournamentConfigService;
+    @Mock
+    private TeamRepository teamRepository;
 
-    @InjectMocks
     private PlayerService playerService;
-
-    private PlayerDTO validPlayerDTO;
 
     @BeforeEach
     void setUp() {
-        validPlayerDTO = new PlayerDTO();
-        validPlayerDTO.setName("John");
-        validPlayerDTO.setFirstname("Doe");
-        validPlayerDTO.setPseudo("JohnD");
-        validPlayerDTO.setEmail("john@test.com");
-        validPlayerDTO.setAge(25);
-        validPlayerDTO.setCategory("Expert");
-        validPlayerDTO.setPicture("001.png");
+        playerService = new PlayerService(
+                characterService,
+                rankingService,
+                historyService,
+                playerRepository,
+                playerMapper,
+                tournamentConfigService);
+        ReflectionTestUtils.setField(playerService, "teamRepository", teamRepository);
     }
 
     @Test
-    void createPlayer_withValidData_shouldAddPlayer() {
-        // Given
-        when(playerRepository.existsByPseudoIgnoreCase(validPlayerDTO.getPseudo())).thenReturn(false);
+    void getAllPlayers_mapsEntities() {
+        PlayerEntity entity = new PlayerEntity();
+        PlayerDTO dto = new PlayerDTO();
+        dto.setPseudo("Mario");
+        when(playerRepository.findAll()).thenReturn(List.of(entity));
+        when(playerMapper.toDTO(entity)).thenReturn(dto);
 
-        // Mock PlayerMapper to return a valid entity
-        PlayerEntity mappedEntity = new PlayerEntity();
-        mappedEntity.setPseudo(validPlayerDTO.getPseudo());
-        mappedEntity.setName(validPlayerDTO.getName());
-        mappedEntity.setFirstname(validPlayerDTO.getFirstname());
-        mappedEntity.setEmail(validPlayerDTO.getEmail());
-        mappedEntity.setAge(validPlayerDTO.getAge());
-        mappedEntity.setCategory(validPlayerDTO.getCategory());
-        mappedEntity.setPicture(validPlayerDTO.getPicture());
-        when(playerMapper.toEntity(any(PlayerDTO.class))).thenReturn(mappedEntity);
-
-        PlayerEntity savedEntity = new PlayerEntity();
-        savedEntity.setId(1L);
-        savedEntity.setPseudo(validPlayerDTO.getPseudo());
-        when(playerRepository.save(any(PlayerEntity.class))).thenReturn(savedEntity);
-
-        // When
-        playerService.createPlayer(validPlayerDTO);
-
-        // Then
-        verify(playerRepository).existsByPseudoIgnoreCase(validPlayerDTO.getPseudo());
-        verify(playerRepository).save(any(PlayerEntity.class));
-        verify(characterService).removeCaracter("001");
-        verify(rankingService).createRankingEntry(1L);
-        assertNotNull(validPlayerDTO.getId());
+        assertThat(playerService.getAllPlayers()).containsExactly(dto);
     }
 
     @Test
-    void createPlayer_withDuplicatePseudo_shouldNotAddPlayer() {
-        // Given
-        when(playerRepository.existsByPseudoIgnoreCase(validPlayerDTO.getPseudo())).thenReturn(true);
+    void createPlayer_skipsDuplicateAndCreatesNewWithTeamAndAvatarPoolRemoval() {
+        PlayerDTO dup = new PlayerDTO();
+        dup.setPseudo("Existing");
+        when(playerRepository.existsByPseudoIgnoreCase("Existing")).thenReturn(true);
 
-        // When
-        playerService.createPlayer(validPlayerDTO);
+        playerService.createPlayer(dup);
+        verify(playerRepository, never()).save(any());
 
-        // Then
-        verify(playerRepository).existsByPseudoIgnoreCase(validPlayerDTO.getPseudo());
-        verify(playerRepository, never()).save(any(PlayerEntity.class));
-        verify(characterService, never()).removeCaracter(anyString());
-        verify(rankingService, never()).createRankingEntry(anyLong());
+        PlayerDTO input = new PlayerDTO();
+        input.setId(PLAYER_ID);
+        input.setPseudo("Luigi");
+        input.setPicture("luigi.png");
+        input.setTeamId(TEAM_ID);
+
+        PlayerEntity mapped = new PlayerEntity();
+        TeamEntity team = new TeamEntity();
+        team.setId(TEAM_ID);
+        PlayerEntity saved = new PlayerEntity();
+        saved.setId(PLAYER_ID);
+
+        when(playerRepository.existsByPseudoIgnoreCase("Luigi")).thenReturn(false);
+        when(playerMapper.toEntity(input)).thenReturn(mapped);
+        when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team));
+        when(playerRepository.save(mapped)).thenReturn(saved);
+        when(tournamentConfigService.getConfig()).thenReturn(new TournamentConfigDTO(1L, false, false));
+
+        playerService.createPlayer(input);
+
+        assertThat(mapped.getTeam()).isSameAs(team);
+        assertThat(input.getId()).isEqualTo(PLAYER_ID);
+        verify(characterService).removeCaracter("luigi");
+        verify(rankingService).createRankingEntry(PLAYER_ID);
     }
 
     @Test
-    void deletePlayer_shouldRemovePlayerAndReleaseAvatar() {
-        // Given
-        String pseudo = "JohnD";
-        PlayerEntity player = new PlayerEntity();
-        player.setId(1L);
-        player.setPseudo(pseudo);
-        player.setPicture("001.png");
+    void updatePlayer_handlesNullIdAndPictureSwapAndTeamRemoval() {
+        PlayerDTO nullId = new PlayerDTO();
+        playerService.updatePlayer(nullId);
+        verify(playerRepository, never()).findById(any());
 
-        when(playerRepository.findByPseudo(pseudo)).thenReturn(Optional.of(player));
+        PlayerEntity existing = new PlayerEntity();
+        existing.setId(PLAYER_ID);
+        existing.setName("Old");
+        existing.setPicture("mario.png");
 
-        // When
-        playerService.deletePlayer(pseudo);
+        PlayerDTO update = new PlayerDTO();
+        update.setId(PLAYER_ID);
+        update.setName("New");
+        update.setFirstname("F");
+        update.setPseudo("P");
+        update.setAge(25);
+        update.setEmail("a@b.c");
+        update.setCategory("Pro");
+        update.setPicture("peach.png");
+        update.setTeamId(null);
 
-        // Then
-        verify(playerRepository).findByPseudo(pseudo);
-        verify(characterService).introduceCaracter("001");
-        verify(playerRepository).delete(player);
-        verify(rankingService).deleteRankingEntry(pseudo);
+        when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(existing));
+        when(tournamentConfigService.getConfig()).thenReturn(new TournamentConfigDTO(1L, false, true));
+
+        playerService.updatePlayer(update);
+
+        verify(characterService).introduceCaracter("mario");
+        verify(characterService).removeCaracter("peach");
+        assertThat(existing.getTeam()).isNull();
+        assertThat(existing.getPicture()).isEqualTo("peach.png");
+        verify(playerRepository).save(existing);
     }
 
     @Test
-    void deleteAllPlayers_shouldClearEverything() {
-        // When
+    void deletePlayer_handlesFoundAndMissingAndRankingError() {
+        PlayerEntity existing = new PlayerEntity();
+        existing.setPseudo("Toad");
+        existing.setPicture("toad.png");
+        when(playerRepository.findByPseudo("Toad")).thenReturn(Optional.of(existing));
+        when(tournamentConfigService.getConfig()).thenReturn(new TournamentConfigDTO(1L, false, true));
+        doThrow(new RuntimeException("no rank")).when(rankingService).deleteRankingEntry("Toad");
+
+        playerService.deletePlayer("Toad");
+
+        verify(characterService).introduceCaracter("toad");
+        verify(historyService).deleteHistoryByPlayer(existing);
+        verify(playerRepository).delete(existing);
+
+        when(playerRepository.findByPseudo("Ghost")).thenReturn(Optional.empty());
+        playerService.deletePlayer("Ghost");
+        verify(rankingService).deleteRankingEntry("Ghost");
+    }
+
+    @Test
+    void deleteAllPlayers_generatePlayers_removePicture_and_getStats() {
         playerService.deleteAllPlayers();
-
-        // Then
         verify(rankingService).clearRanking();
         verify(historyService).deleteAllHistory();
         verify(playerRepository).deleteAll();
         verify(characterService).resetExcludeList();
+
+        when(characterService.getAllCaracters()).thenReturn(List.of("yoshi.png"));
+        when(playerRepository.existsByPseudoIgnoreCase(any())).thenReturn(false);
+        PlayerEntity mapped = new PlayerEntity();
+        PlayerEntity saved = new PlayerEntity();
+        saved.setId(PLAYER_ID);
+        when(playerMapper.toEntity(any())).thenReturn(mapped);
+        when(playerRepository.save(any())).thenReturn(saved);
+        when(tournamentConfigService.getConfig()).thenReturn(new TournamentConfigDTO(1L, true, true));
+
+        playerService.generatePlayers(2, true);
+        verify(playerRepository, org.mockito.Mockito.times(2)).save(any());
+
+        playerService.removePictureFromPlayers("yoshi");
+        verify(playerRepository).removePictureFromAll("yoshi", "yoshi.png");
+
+        when(playerRepository.count()).thenReturn(TOTAL_PLAYERS);
+        when(playerRepository.countByPictureIsNotNullAndPictureNot("")).thenReturn(WITH_AVATAR);
+
+        PlayerStatsDTO stats = playerService.getPlayerStats();
+        assertThat(stats.getTotalPlayers()).isEqualTo(TOTAL_PLAYERS);
+        assertThat(stats.getPlayersWithAvatar()).isEqualTo(WITH_AVATAR);
+        assertThat(stats.getPlayersWithoutAvatar()).isEqualTo(TOTAL_PLAYERS - WITH_AVATAR);
     }
 }

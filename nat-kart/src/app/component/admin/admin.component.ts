@@ -12,6 +12,8 @@ import { LoadingService } from '../../services/loading.service';
 import { NotificationService } from '../../services/notification.service';
 import { ConfirmationService } from 'primeng/api';
 import { ImageService } from '../../services/image.service';
+import { PlayerDTO } from '../../dto/playerDTO';
+import { ConsoleDTO } from '../../dto/consoleDTO';
 
 interface PlayerStats {
     totalPlayers: number;
@@ -42,6 +44,37 @@ interface MirrorStatus {
 }
 
 type QrDisplayMode = 'local' | 'remote' | 'both';
+
+interface PlanningConsoleRow {
+    consoleId: number;
+    name: string;
+    enabled: boolean;
+    joueursParPartie: number;
+}
+
+interface PlanningScoreInfo {
+    totalScore: number;
+    collisions?: number;
+    maxEncounters?: number;
+}
+
+interface TournamentPlanningResponse {
+    sessions: {
+        sessionNumber: number;
+        consoles: {
+            consoleId: number;
+            groupes: {
+                groupeNumber: number;
+                playerIds: number[];
+            }[];
+        }[];
+    }[];
+    scoreInfo?: PlanningScoreInfo;
+}
+
+const DEFAULT_PLAYERS_PER_GAME = 4;
+const DEFAULT_PLANNING_RESTARTS = 3;
+const DEFAULT_PLANNING_ITERATIONS = 5000;
 
 @Component({
     selector: 'app-admin',
@@ -83,6 +116,14 @@ export class AdminComponent implements OnInit {
     mirrorStatus = signal<MirrorStatus | null>(null);
     mirrorSyncing = signal<boolean>(false);
 
+    // Tournament planning generator
+    planningPlayers = signal<PlayerDTO[]>([]);
+    planningConsoleRows = signal<PlanningConsoleRow[]>([]);
+    planningRestarts = signal<number>(DEFAULT_PLANNING_RESTARTS);
+    planningIterations = signal<number>(DEFAULT_PLANNING_ITERATIONS);
+    planningLoading = signal<boolean>(false);
+    generatedPlanning = signal<TournamentPlanningResponse | null>(null);
+
     private apiService = inject(ApiService);
     private loadingService = inject(LoadingService);
     private notificationService = inject(NotificationService);
@@ -95,6 +136,7 @@ export class AdminComponent implements OnInit {
         this.loadTeamStats();
         this.loadTournamentConfig();
         this.loadMirrorStatus();
+        this.loadPlanningInputs();
     }
 
     loadStats() {
@@ -317,5 +359,86 @@ export class AdminComponent implements OnInit {
                     this.mirrorSyncing.set(false);
                 }
             });
+    }
+
+    loadPlanningInputs() {
+        this.apiService.get<PlayerDTO[]>('players')
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe(players => {
+                if (players) {
+                    this.planningPlayers.set(players);
+                }
+            });
+
+        this.apiService.get<ConsoleDTO[]>('consoles')
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe(consoles => {
+                if (consoles) {
+                    this.planningConsoleRows.set(
+                        consoles.map((c, index) => ({
+                            consoleId: index + 1,
+                            name: c.name,
+                            enabled: true,
+                            joueursParPartie: DEFAULT_PLAYERS_PER_GAME
+                        }))
+                    );
+                }
+            });
+    }
+
+    togglePlanningConsole(consoleId: number, enabled: boolean) {
+        this.planningConsoleRows.update(rows =>
+            rows.map(r => (r.consoleId === consoleId ? { ...r, enabled } : r))
+        );
+    }
+
+    updatePlanningConsolePlayers(consoleId: number, joueursParPartie: number) {
+        this.planningConsoleRows.update(rows =>
+            rows.map(r => (r.consoleId === consoleId ? { ...r, joueursParPartie } : r))
+        );
+    }
+
+    generatePlanning() {
+        const playerIds = this.planningPlayers()
+            .map(p => p.id)
+            .filter((id): id is number => id !== undefined && id !== null);
+        const consoles = this.planningConsoleRows()
+            .filter(c => c.enabled)
+            .map(c => ({ consoleId: c.consoleId, joueursParPartie: c.joueursParPartie }));
+
+        if (playerIds.length === 0 || consoles.length === 0) {
+            this.notificationService.error('Planning', 'Il faut au moins 1 joueur et 1 console sélectionnée.');
+            return;
+        }
+
+        this.planningLoading.set(true);
+        this.apiService.post<TournamentPlanningResponse>('admin/planning/generate', {
+            playerIds,
+            consoles,
+            nbRelances: this.planningRestarts(),
+            nbIterationsParRelance: this.planningIterations()
+        })
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: (planning) => {
+                    this.generatedPlanning.set(planning);
+                    this.planningLoading.set(false);
+                    this.notificationService.success('Planning', 'Planning généré avec succès !');
+                },
+                error: () => {
+                    this.planningLoading.set(false);
+                    this.notificationService.error('Planning', 'Erreur lors de la génération du planning.');
+                }
+            });
+    }
+
+    getPlayerLabel(playerId: number): string {
+        const found = this.planningPlayers().find(p => p.id === playerId);
+        return found?.pseudo || `Joueur #${playerId}`;
+    }
+
+    getConsoleLabel(consoleId: number): string {
+        const found = this.planningConsoleRows().find(c => c.consoleId === consoleId);
+        return found?.name || `Console #${consoleId}`;
     }
 }

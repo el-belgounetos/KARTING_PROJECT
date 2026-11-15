@@ -14,6 +14,7 @@
                 <p-tab value="1">Équipes</p-tab>
                 <p-tab value="2">Configuration Tournoi</p-tab>
                 <p-tab value="3">QR Code</p-tab>
+                <p-tab value="4">Planning</p-tab>
             </p-tablist>
             <p-tabpanels>
                 <!-- Player Tab -->
@@ -276,6 +277,116 @@
                             </div>
                             }
                         </section>
+                    </div>
+                </p-tabpanel>
+                <!-- Planning Tab -->
+                <p-tabpanel value="4">
+                    <div class="flex flex-col gap-6 pt-4">
+                        <section aria-label="Paramètres du planning"
+                            class="bg-gray-700/50 p-6 rounded-xl border border-white/10">
+                            <header class="flex flex-wrap items-center justify-between gap-4 mb-4">
+                                <div>
+                                    <h3 class="text-xl font-bold text-white">Générateur de planning multi-consoles</h3>
+                                    <p class="text-gray-300 text-sm">
+                                        Répartit les {{ planningPlayers().length }} joueurs inscrits sur toutes les consoles en minimisant les rencontres répétées.
+                                    </p>
+                                </div>
+                                <p-button label="Actualiser joueurs/consoles" icon="pi pi-refresh" severity="secondary"
+                                    [outlined]="true" (onClick)="loadPlanningInputs()" />
+                            </header>
+
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                                @for (consoleRow of planningConsoleRows(); track consoleRow.consoleId) {
+                                <div class="bg-gray-800/80 p-4 rounded-lg border border-white/10 flex items-center justify-between gap-4">
+                                    <div class="flex items-center gap-3">
+                                        <p-checkbox [binary]="true" [ngModel]="consoleRow.enabled"
+                                            (ngModelChange)="togglePlanningConsole(consoleRow.consoleId, $event)"
+                                            [inputId]="'plan-console-' + consoleRow.consoleId" />
+                                        <label [for]="'plan-console-' + consoleRow.consoleId"
+                                            class="text-white font-semibold cursor-pointer">
+                                            {{ consoleRow.name }}
+                                        </label>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-gray-400 text-sm">Joueurs/partie :</span>
+                                        <p-inputNumber [ngModel]="consoleRow.joueursParPartie"
+                                            (ngModelChange)="updatePlanningConsolePlayers(consoleRow.consoleId, $event)"
+                                            [min]="2" [max]="8" [showButtons]="true"
+                                            inputStyleClass="w-16 text-center" />
+                                    </div>
+                                </div>
+                                }
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                                <div class="flex flex-col gap-2">
+                                    <label for="planning-restarts" class="text-white font-semibold">Relances</label>
+                                    <p-inputNumber inputId="planning-restarts" [ngModel]="planningRestarts()"
+                                        (ngModelChange)="planningRestarts.set($event)" [min]="1" [max]="20"
+                                        [showButtons]="true" />
+                                </div>
+                                <div class="flex flex-col gap-2">
+                                    <label for="planning-iterations" class="text-white font-semibold">Itérations par relance</label>
+                                    <p-inputNumber inputId="planning-iterations" [ngModel]="planningIterations()"
+                                        (ngModelChange)="planningIterations.set($event)" [min]="100" [max]="50000"
+                                        [step]="500" [showButtons]="true" />
+                                </div>
+                            </div>
+
+                            <div class="flex justify-end">
+                                <p-button label="Générer le planning" icon="pi pi-sitemap" severity="success"
+                                    [loading]="planningLoading()" (onClick)="generatePlanning()" />
+                            </div>
+                        </section>
+
+                        @if (generatedPlanning(); as planning) {
+                        <section aria-label="Résultat du planning"
+                            class="bg-gray-700/50 p-6 rounded-xl border border-white/10">
+                            <header class="flex flex-wrap items-center justify-between gap-4 mb-4">
+                                <h3 class="text-xl font-bold text-white">Planning généré</h3>
+                                @if (planning.scoreInfo) {
+                                <div class="bg-gray-800/80 px-4 py-2 rounded-lg border border-white/10 text-sm text-green-400 font-semibold">
+                                    Score d'optimisation : {{ planning.scoreInfo.totalScore }}
+                                </div>
+                                }
+                            </header>
+
+                            <div class="flex flex-col gap-6">
+                                @for (session of planning.sessions; track session.sessionNumber) {
+                                <div class="bg-gray-800/80 p-4 rounded-xl border border-white/10">
+                                    <h4 class="text-lg font-bold text-blue-400 mb-3">
+                                        Session {{ session.sessionNumber }}
+                                    </h4>
+                                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                        @for (consoleSession of session.consoles; track consoleSession.consoleId) {
+                                        <div class="bg-gray-900/70 p-4 rounded-lg border border-white/10">
+                                            <div class="text-white font-bold mb-2">
+                                                {{ getConsoleLabel(consoleSession.consoleId) }}
+                                            </div>
+                                            @for (groupe of consoleSession.groupes; track groupe.groupeNumber) {
+                                            @if (groupe.playerIds.length > 0) {
+                                            <div class="mb-2 last:mb-0">
+                                                <div class="text-xs uppercase tracking-wider text-gray-400 mb-1">
+                                                    Groupe {{ groupe.groupeNumber }}
+                                                </div>
+                                                <div class="flex flex-wrap gap-1">
+                                                    @for (pid of groupe.playerIds; track pid) {
+                                                    <span class="px-2 py-0.5 rounded bg-gray-700 text-gray-100 text-xs">
+                                                        {{ getPlayerLabel(pid) }}
+                                                    </span>
+                                                    }
+                                                </div>
+                                            </div>
+                                            }
+                                            }
+                                        </div>
+                                        }
+                                    </div>
+                                </div>
+                                }
+                            </div>
+                        </section>
+                        }
                     </div>
                 </p-tabpanel>
 

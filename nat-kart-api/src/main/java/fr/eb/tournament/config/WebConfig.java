@@ -10,18 +10,21 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
 
-    @Value("${cors.allowed-origins:http://localhost:4200}")
-    private String allowedOrigins;
+    @Value("${cors.allowed-origin-patterns:http://localhost:*,http://127.0.0.1:*,http://192.168.*:*,http://10.*:*,http://*.local:*}")
+    private String allowedOriginPatterns;
 
     @Value("${cors.max-age-seconds:3600}")
     private long corsMaxAgeSeconds;
 
+    @Value("${images.location:file:../images/}")
+    private String imagesLocation;
+
     @Override
     @SuppressWarnings("null")
     public void addCorsMappings(CorsRegistry registry) {
-        String[] origins = allowedOrigins != null ? allowedOrigins.split(",") : new String[0];
+        String[] patterns = allowedOriginPatterns != null ? allowedOriginPatterns.split(",") : new String[0];
         registry.addMapping("/**")
-                .allowedOrigins(origins)
+                .allowedOriginPatterns(patterns)
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
                 .allowCredentials(true)
@@ -31,6 +34,6 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addResourceHandlers(@NonNull ResourceHandlerRegistry registry) {
         registry.addResourceHandler("/images/**")
-                .addResourceLocations("file:../images/");
+                .addResourceLocations(imagesLocation);
     }
 }

@@ -383,6 +383,6 @@ export class PlayersTeamsManagementComponent implements OnInit {
   }
 
   getLogoUrl(filename: string): string {
-    return `http://localhost:8080/images/team/${filename}`;
+    return this.imageService.getTeamLogoUrl(filename);
   }
 }

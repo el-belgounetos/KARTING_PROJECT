@@ -25,9 +25,15 @@ image:
     compression-threshold-mb: 3      # Files larger than this are compressed
     target-size-mb: 3                # Target size after compression
 
-# Frontend configuration
+# Frontend & static images configuration
 frontend:
   url: http://localhost:4200
+
+images:
+  location: ${IMAGES_LOCATION:file:../images/}
+
+cors:
+  allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*,http://192.168.*:*,http://10.*:*,http://*.local:*}
 
 # Optional read-only remote mirror (local DB remains single source of truth)
 mirror:

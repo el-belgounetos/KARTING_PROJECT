@@ -167,6 +167,9 @@ public class TournamentService {
             }
         }
 
+        if (bestPlanning == null) {
+            throw new IllegalStateException("Unable to generate a valid planning for the provided configuration");
+        }
         log.info("Planning generation completed with score: {}", bestScore);
         return bestPlanning;
     }

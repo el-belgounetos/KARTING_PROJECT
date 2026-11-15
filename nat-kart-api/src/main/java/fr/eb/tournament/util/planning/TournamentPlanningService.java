@@ -3,6 +3,9 @@ package fr.eb.tournament.util.planning;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
 /**
@@ -189,32 +192,38 @@ public class TournamentPlanningService {
 
     /**
      * Calculates the score of a planning based on encounter distribution.
+     * Iterates only over non-zero encounters and derives zero-encounter pairs in O(1).
      */
     public ScoreResult calculateScore(Map<String, Integer> encounters) {
         double score = 0;
         Map<Integer, Integer> distribution = new HashMap<>();
         int collisions = 0;
         int maxEncounters = 0;
+        int nonZeroPairs = 0;
 
-        // Check all possible pairs
-        for (int i = 1; i <= config.getNbJoueurs(); i++) {
-            for (int j = i + 1; j <= config.getNbJoueurs(); j++) {
-                String key = i + "-" + j;
-                int count = encounters.getOrDefault(key, 0);
-
-                distribution.put(count, distribution.getOrDefault(count, 0) + 1);
-
-                if (count > 1) {
-                    collisions += (count - 1);
-                }
-
-                if (count > maxEncounters) {
-                    maxEncounters = count;
-                }
-
-                // Cubic penalty for repeated encounters
-                score += Math.pow(count, CUBIC_PENALTY_EXPONENT) * PENALTY_WEIGHT_FACTOR;
+        for (int count : encounters.values()) {
+            if (count <= 0) {
+                continue;
             }
+            nonZeroPairs++;
+            distribution.put(count, distribution.getOrDefault(count, 0) + 1);
+
+            if (count > 1) {
+                collisions += (count - 1);
+            }
+
+            if (count > maxEncounters) {
+                maxEncounters = count;
+            }
+
+            // Cubic penalty for repeated encounters
+            score += Math.pow(count, CUBIC_PENALTY_EXPONENT) * PENALTY_WEIGHT_FACTOR;
+        }
+
+        int totalPairs = config.getNbJoueurs() * (config.getNbJoueurs() - 1) / 2;
+        int zeroPairs = Math.max(0, totalPairs - nonZeroPairs);
+        if (zeroPairs > 0) {
+            distribution.put(0, zeroPairs);
         }
 
         return new ScoreResult(score, distribution, collisions, maxEncounters);
@@ -225,7 +234,7 @@ public class TournamentPlanningService {
     // ══════════════════════════════════════════════════════════════════════
 
     /**
-     * Swap1: Exchange players between groups in the same session.
+     * Swap1: Exchange players between two non-empty groups in the same session.
      */
     public Planning swap1IntraSession(Planning planning) {
         Planning nouveau = planning.copy();
@@ -241,33 +250,33 @@ public class TournamentPlanningService {
 
         Console console = validConsoles.get(random.nextInt(validConsoles.size()));
         int session = random.nextInt(config.getNbSessions());
+        List<List<Integer>> sessionGroups = nouveau.getSessionGroupes(console.getNom(), session);
 
-        int g1 = random.nextInt(console.getNbGroupes());
-        int g2 = random.nextInt(console.getNbGroupes());
-
-        // Try to get different groups
-        int attempts = 0;
-        while (g1 == g2 && attempts < MAX_SWAP_SELECTION_ATTEMPTS) {
-            g2 = random.nextInt(console.getNbGroupes());
-            attempts++;
+        List<Integer> nonEmptyIndices = new ArrayList<>();
+        for (int g = 0; g < sessionGroups.size(); g++) {
+            if (!sessionGroups.get(g).isEmpty()) {
+                nonEmptyIndices.add(g);
+            }
         }
-
-        if (g1 == g2) {
+        if (nonEmptyIndices.size() < 2) {
             return nouveau;
         }
 
-        List<Integer> group1 = nouveau.getGroupe(console.getNom(), session, g1);
-        List<Integer> group2 = nouveau.getGroupe(console.getNom(), session, g2);
-
-        if (!group1.isEmpty() && !group2.isEmpty()) {
-            int idx1 = random.nextInt(group1.size());
-            int idx2 = random.nextInt(group2.size());
-
-            // Swap players
-            int temp = group1.get(idx1);
-            group1.set(idx1, group2.get(idx2));
-            group2.set(idx2, temp);
+        int pick1 = random.nextInt(nonEmptyIndices.size());
+        int pick2 = random.nextInt(nonEmptyIndices.size() - 1);
+        if (pick2 >= pick1) {
+            pick2++;
         }
+
+        List<Integer> group1 = sessionGroups.get(nonEmptyIndices.get(pick1));
+        List<Integer> group2 = sessionGroups.get(nonEmptyIndices.get(pick2));
+
+        int idx1 = random.nextInt(group1.size());
+        int idx2 = random.nextInt(group2.size());
+
+        int temp = group1.get(idx1);
+        group1.set(idx1, group2.get(idx2));
+        group2.set(idx2, temp);
 
         return nouveau;
     }
@@ -315,9 +324,11 @@ public class TournamentPlanningService {
             playerA = random.nextInt(config.getNbJoueurs()) + 1;
         }
 
-        // Find positions of playerA in both sessions
-        Position posAS1 = findPlayerPosition(nouveau, playerA, s1);
-        Position posAS2 = findPlayerPosition(nouveau, playerA, s2);
+        // Index player positions once for O(1) lookup across both sessions
+        Position[] positionsS1 = indexSessionPositions(nouveau, s1);
+        Position[] positionsS2 = indexSessionPositions(nouveau, s2);
+        Position posAS1 = positionsS1[playerA];
+        Position posAS2 = positionsS2[playerA];
 
         if (posAS1 == null || posAS2 == null) {
             return nouveau;
@@ -328,11 +339,11 @@ public class TournamentPlanningService {
 
         for (int player = 1; player <= config.getNbJoueurs(); player++) {
             if (player == playerA) {
-				continue;
-			}
+                continue;
+            }
 
-            Position posBS1 = findPlayerPosition(nouveau, player, s1);
-            Position posBS2 = findPlayerPosition(nouveau, player, s2);
+            Position posBS1 = positionsS1[player];
+            Position posBS2 = positionsS2[player];
 
             if (posBS1 != null && posBS2 != null &&
                     posBS1.consoleName.equals(posAS2.consoleName) &&
@@ -363,20 +374,23 @@ public class TournamentPlanningService {
     }
 
     /**
-     * Helper: Find position of a player in a session.
+     * Helper: Index all player positions in a session in a single linear pass.
      */
-    private Position findPlayerPosition(Planning planning, int player, int session) {
+    private Position[] indexSessionPositions(Planning planning, int session) {
+        Position[] positions = new Position[config.getNbJoueurs() + 1];
         for (Console console : config.getConsoles()) {
             List<List<Integer>> groups = planning.getSessionGroupes(console.getNom(), session);
             for (int g = 0; g < groups.size(); g++) {
                 List<Integer> group = groups.get(g);
-                int idx = group.indexOf(player);
-                if (idx >= 0) {
-                    return new Position(console.getNom(), g, idx);
+                for (int idx = 0; idx < group.size(); idx++) {
+                    int player = group.get(idx);
+                    if (player >= 1 && player <= config.getNbJoueurs()) {
+                        positions[player] = new Position(console.getNom(), g, idx);
+                    }
                 }
             }
         }
-        return null;
+        return positions;
     }
 
     /**
@@ -410,7 +424,7 @@ public class TournamentPlanningService {
     }
 
     /**
-     * Generates a hash for the planning to detect duplicates.
+     * Generates a collision-resistant SHA-256 hash for the planning to detect duplicates.
      */
     public String getPlanningHash(Planning planning) {
         StringBuilder sb = new StringBuilder();
@@ -426,6 +440,12 @@ public class TournamentPlanningService {
             }
         }
 
-        return String.valueOf(sb.toString().hashCode());
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(sb.toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            return String.valueOf(sb.toString().hashCode());
+        }
     }
 }

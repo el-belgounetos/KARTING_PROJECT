@@ -165,7 +165,9 @@ public class ConsoleDiscoveryService {
     public DiscoveredConsoleDTO createManualStation(ManualStationCreationDTO dto) {
         String stationId = "manual-" + UUID.randomUUID().toString().substring(0, UUID_SUBSTRING_LENGTH);
         Instant now = Instant.now();
-        int slots = dto.getNumSlots() > 0 ? dto.getNumSlots() : MatchValidationService.DEFAULT_SLOTS_COUNT;
+        int slots = (dto.getNumSlots() != null && dto.getNumSlots() > 0)
+                ? dto.getNumSlots()
+                : MatchValidationService.DEFAULT_SLOTS_COUNT;
         String discipline = dto.getDiscipline() != null ? dto.getDiscipline() : DEFAULT_DISCIPLINE;
         String consoleType = dto.getConsoleType() != null ? dto.getConsoleType() : DEFAULT_MANUAL_CONSOLE_TYPE;
         String stationName = dto.getStationName() != null ? dto.getStationName() : DEFAULT_MANUAL_STATION_PREFIX + consoleType;

@@ -24,6 +24,7 @@ class ImageServiceTest {
     private static final int COMPRESSION_THRESHOLD_MB = 1;
     private static final int TARGET_SIZE_MB = 1;
     private static final int OVERSIZED_BYTES = 3 * 1024 * 1024;
+    private static final int SAMPLE_IMAGE_DIMENSION = 64;
 
     @TempDir
     Path tempDir;
@@ -160,7 +161,7 @@ class ImageServiceTest {
         ImageService compressingService = new ImageService(strictProps);
 
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
-                64, 64, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                SAMPLE_IMAGE_DIMENSION, SAMPLE_IMAGE_DIMENSION, java.awt.image.BufferedImage.TYPE_INT_RGB);
         java.io.ByteArrayOutputStream pngOut = new java.io.ByteArrayOutputStream();
         javax.imageio.ImageIO.write(img, "png", pngOut);
         MockMultipartFile pngFile = new MockMultipartFile(

@@ -4,6 +4,7 @@ import fr.eb.tournament.dto.ConsoleDTO;
 import fr.eb.tournament.dto.CounterDTO;
 import fr.eb.tournament.entity.ConsoleCounterEntity;
 import fr.eb.tournament.repository.ConsoleCounterRepository;
+import fr.eb.tournament.support.TestFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,9 +43,7 @@ class ConsoleServiceTest {
 
     @Test
     void getAllConsole_assemblesConsolesCupsAndCounters() {
-        ConsoleCounterEntity snesCounter = new ConsoleCounterEntity();
-        snesCounter.setConsoleName("SNES");
-        snesCounter.setSelectionCount(SNES_COUNT);
+        ConsoleCounterEntity snesCounter = TestFixtures.consoleCounter("SNES", SNES_COUNT);
 
         when(imageService.extractPicturesFromFolder(eq("images/consoles"), anyList()))
                 .thenReturn(List.of("/images/consoles/SNES.png"));
@@ -68,9 +67,7 @@ class ConsoleServiceTest {
 
     @Test
     void getAllCounters_mapsEntitiesToDtos() {
-        ConsoleCounterEntity entity = new ConsoleCounterEntity();
-        entity.setConsoleName("Switch");
-        entity.setSelectionCount(SNES_COUNT);
+        ConsoleCounterEntity entity = TestFixtures.consoleCounter("Switch", SNES_COUNT);
         when(consoleCounterRepository.findAll()).thenReturn(List.of(entity));
 
         List<CounterDTO> result = consoleService.getAllCounters();

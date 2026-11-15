@@ -53,7 +53,7 @@ class ConsoleDiscoveryServiceTest {
         assertEquals(ConsoleDiscoveryService.STATUS_REJECTED, rejected.getStatus());
 
         verify(matchValidationService).buildDefaultSlotResults(
-                eq(4),
+                eq(MatchValidationService.DEFAULT_SLOTS_COUNT),
                 eq(Map.of("J1", "Alice")),
                 eq(Map.of()));
         verify(matchValidationService).stageResults(eq(created.getStationId()), any(MatchResultValidationDTO.class));
@@ -75,7 +75,7 @@ class ConsoleDiscoveryServiceTest {
 
         discoveryService.getStagedResults("snes-1");
         verify(matchValidationService).getOrCreateStagedResults(
-                eq("snes-1"), eq("SMK 2"), eq(4), any(), any());
+                eq("snes-1"), eq("SMK 2"), eq(MatchValidationService.DEFAULT_SLOTS_COUNT), any(), any());
 
         MatchResultValidationDTO validation = MatchResultValidationDTO.builder()
                 .stationId("snes-1")

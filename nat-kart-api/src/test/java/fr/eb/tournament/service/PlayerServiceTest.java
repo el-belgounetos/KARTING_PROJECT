@@ -2,12 +2,12 @@ package fr.eb.tournament.service;
 
 import fr.eb.tournament.dto.PlayerDTO;
 import fr.eb.tournament.dto.PlayerStatsDTO;
-import fr.eb.tournament.dto.TournamentConfigDTO;
 import fr.eb.tournament.entity.PlayerEntity;
 import fr.eb.tournament.entity.TeamEntity;
 import fr.eb.tournament.mapper.PlayerMapper;
 import fr.eb.tournament.repository.PlayerRepository;
 import fr.eb.tournament.repository.TeamRepository;
+import fr.eb.tournament.support.TestFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,9 +29,9 @@ import static org.mockito.Mockito.when;
 class PlayerServiceTest {
 
     private static final long PLAYER_ID = 10L;
-    private static final long TEAM_ID = 5L;
     private static final long TOTAL_PLAYERS = 8L;
     private static final long WITH_AVATAR = 5L;
+    private static final int GENERATED_PLAYER_COUNT = 2;
 
     @Mock
     private CharacterService characterService;
@@ -64,9 +64,8 @@ class PlayerServiceTest {
 
     @Test
     void getAllPlayers_mapsEntities() {
-        PlayerEntity entity = new PlayerEntity();
-        PlayerDTO dto = new PlayerDTO();
-        dto.setPseudo("Mario");
+        PlayerEntity entity = TestFixtures.playerEntity(PLAYER_ID, "Mario", "mario.png", null);
+        PlayerDTO dto = TestFixtures.playerDto(PLAYER_ID, "Mario", "mario.png", null);
         when(playerRepository.findAll()).thenReturn(List.of(entity));
         when(playerMapper.toDTO(entity)).thenReturn(dto);
 
@@ -75,30 +74,22 @@ class PlayerServiceTest {
 
     @Test
     void createPlayer_skipsDuplicateAndCreatesNewWithTeamAndAvatarPoolRemoval() {
-        PlayerDTO dup = new PlayerDTO();
-        dup.setPseudo("Existing");
+        PlayerDTO dup = TestFixtures.playerDto(null, "Existing", null, null);
         when(playerRepository.existsByPseudoIgnoreCase("Existing")).thenReturn(true);
 
         playerService.createPlayer(dup);
         verify(playerRepository, never()).save(any());
 
-        PlayerDTO input = new PlayerDTO();
-        input.setId(PLAYER_ID);
-        input.setPseudo("Luigi");
-        input.setPicture("luigi.png");
-        input.setTeamId(TEAM_ID);
-
+        PlayerDTO input = TestFixtures.playerDto(PLAYER_ID, "Luigi", "luigi.png", TestFixtures.SECONDARY_ID);
         PlayerEntity mapped = new PlayerEntity();
-        TeamEntity team = new TeamEntity();
-        team.setId(TEAM_ID);
-        PlayerEntity saved = new PlayerEntity();
-        saved.setId(PLAYER_ID);
+        TeamEntity team = TestFixtures.teamEntity(TestFixtures.SECONDARY_ID, "Red", null);
+        PlayerEntity saved = TestFixtures.playerEntity(PLAYER_ID, "Luigi", "luigi.png", team);
 
         when(playerRepository.existsByPseudoIgnoreCase("Luigi")).thenReturn(false);
         when(playerMapper.toEntity(input)).thenReturn(mapped);
-        when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team));
+        when(teamRepository.findById(TestFixtures.SECONDARY_ID)).thenReturn(Optional.of(team));
         when(playerRepository.save(mapped)).thenReturn(saved);
-        when(tournamentConfigService.getConfig()).thenReturn(new TournamentConfigDTO(1L, false, false));
+        when(tournamentConfigService.getConfig()).thenReturn(TestFixtures.configDto(false, false));
 
         playerService.createPlayer(input);
 
@@ -110,28 +101,14 @@ class PlayerServiceTest {
 
     @Test
     void updatePlayer_handlesNullIdAndPictureSwapAndTeamRemoval() {
-        PlayerDTO nullId = new PlayerDTO();
-        playerService.updatePlayer(nullId);
+        playerService.updatePlayer(new PlayerDTO());
         verify(playerRepository, never()).findById(any());
 
-        PlayerEntity existing = new PlayerEntity();
-        existing.setId(PLAYER_ID);
-        existing.setName("Old");
-        existing.setPicture("mario.png");
-
-        PlayerDTO update = new PlayerDTO();
-        update.setId(PLAYER_ID);
-        update.setName("New");
-        update.setFirstname("F");
-        update.setPseudo("P");
-        update.setAge(25);
-        update.setEmail("a@b.c");
-        update.setCategory("Pro");
-        update.setPicture("peach.png");
-        update.setTeamId(null);
+        PlayerEntity existing = TestFixtures.playerEntity(PLAYER_ID, "Old", "mario.png", null);
+        PlayerDTO update = TestFixtures.playerDto(PLAYER_ID, "New", "peach.png", null);
 
         when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(existing));
-        when(tournamentConfigService.getConfig()).thenReturn(new TournamentConfigDTO(1L, false, true));
+        when(tournamentConfigService.getConfig()).thenReturn(TestFixtures.configDto(false, true));
 
         playerService.updatePlayer(update);
 
@@ -144,11 +121,9 @@ class PlayerServiceTest {
 
     @Test
     void deletePlayer_handlesFoundAndMissingAndRankingError() {
-        PlayerEntity existing = new PlayerEntity();
-        existing.setPseudo("Toad");
-        existing.setPicture("toad.png");
+        PlayerEntity existing = TestFixtures.playerEntity(PLAYER_ID, "Toad", "toad.png", null);
         when(playerRepository.findByPseudo("Toad")).thenReturn(Optional.of(existing));
-        when(tournamentConfigService.getConfig()).thenReturn(new TournamentConfigDTO(1L, false, true));
+        when(tournamentConfigService.getConfig()).thenReturn(TestFixtures.configDto(false, true));
         doThrow(new RuntimeException("no rank")).when(rankingService).deleteRankingEntry("Toad");
 
         playerService.deletePlayer("Toad");
@@ -163,25 +138,33 @@ class PlayerServiceTest {
     }
 
     @Test
-    void deleteAllPlayers_generatePlayers_removePicture_and_getStats() {
+    void deleteAllPlayers_clearsDependentTablesAndResetsPool() {
         playerService.deleteAllPlayers();
+
         verify(rankingService).clearRanking();
         verify(historyService).deleteAllHistory();
         verify(playerRepository).deleteAll();
         verify(characterService).resetExcludeList();
+    }
+
+    @Test
+    void generatePlayers_assignsAvailableAvatarsAndSavesAll() {
+        PlayerEntity mapped = new PlayerEntity();
+        PlayerEntity saved = TestFixtures.playerEntity(PLAYER_ID, "Gen", "yoshi.png", null);
 
         when(characterService.getAllCaracters()).thenReturn(List.of("yoshi.png"));
         when(playerRepository.existsByPseudoIgnoreCase(any())).thenReturn(false);
-        PlayerEntity mapped = new PlayerEntity();
-        PlayerEntity saved = new PlayerEntity();
-        saved.setId(PLAYER_ID);
         when(playerMapper.toEntity(any())).thenReturn(mapped);
         when(playerRepository.save(any())).thenReturn(saved);
-        when(tournamentConfigService.getConfig()).thenReturn(new TournamentConfigDTO(1L, true, true));
+        when(tournamentConfigService.getConfig()).thenReturn(TestFixtures.configDto(true, true));
 
-        playerService.generatePlayers(2, true);
-        verify(playerRepository, org.mockito.Mockito.times(2)).save(any());
+        playerService.generatePlayers(GENERATED_PLAYER_COUNT, true);
 
+        verify(playerRepository, org.mockito.Mockito.times(GENERATED_PLAYER_COUNT)).save(any());
+    }
+
+    @Test
+    void removePictureFromPlayers_and_getPlayerStats() {
         playerService.removePictureFromPlayers("yoshi");
         verify(playerRepository).removePictureFromAll("yoshi", "yoshi.png");
 

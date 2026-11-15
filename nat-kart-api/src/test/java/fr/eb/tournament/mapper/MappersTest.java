@@ -8,6 +8,7 @@ import fr.eb.tournament.entity.HistoryEntity;
 import fr.eb.tournament.entity.PlayerEntity;
 import fr.eb.tournament.entity.RankingEntity;
 import fr.eb.tournament.entity.TeamEntity;
+import fr.eb.tournament.support.TestFixtures;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 
@@ -16,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MappersTest {
 
     private static final long ENTITY_ID = 42L;
-    private static final int POINTS = 120;
+    private static final int BARE_POINTS = 10;
 
     private final HistoryMapper historyMapper = Mappers.getMapper(HistoryMapper.class);
     private final PlayerMapper playerMapper = Mappers.getMapper(PlayerMapper.class);
@@ -27,27 +28,9 @@ class MappersTest {
     void historyMapper_mapsFullAndNullBranches() {
         assertThat(historyMapper.toDTO(null)).isNull();
 
-        TeamEntity team = new TeamEntity();
-        team.setId(ENTITY_ID);
-        team.setName("RedTeam");
-
-        PlayerEntity player = new PlayerEntity();
-        player.setId(ENTITY_ID);
-        player.setName("Mario");
-        player.setFirstname("Bros");
-        player.setPicture("mario.png");
-        player.setCategory("Pro");
-        player.setTeam(team);
-
-        HistoryEntity entity = new HistoryEntity();
-        entity.setId(ENTITY_ID);
-        entity.setPoints(POINTS);
-        entity.setVictory(true);
-        entity.setPlayer(player);
-        entity.setConsoleName("SNES");
-        entity.setConsolePicture("snes.png");
-        entity.setCupName("Mushroom");
-        entity.setCupPicture("mushroom.png");
+        TeamEntity team = TestFixtures.teamEntity(ENTITY_ID, "RedTeam", null);
+        PlayerEntity player = TestFixtures.playerEntity(ENTITY_ID, "SuperMario", "mario.png", team);
+        HistoryEntity entity = TestFixtures.historyEntity(ENTITY_ID, player, TestFixtures.HIGH_POINTS, true);
 
         HistoryDTO dto = historyMapper.toDTO(entity);
         assertThat(dto.getId()).isEqualTo((int) ENTITY_ID);
@@ -105,18 +88,14 @@ class MappersTest {
         player.setPicture("peach.png");
         player.setCategory("Elite");
 
-        RankingEntity entity = new RankingEntity();
-        entity.setId(ENTITY_ID);
-        entity.setPlayer(player);
-        entity.setPoints(POINTS);
+        RankingEntity entity = TestFixtures.rankingEntity(ENTITY_ID, player, TestFixtures.HIGH_POINTS);
 
         RankingDTO dto = rankingMapper.toDTO(entity);
         assertThat(dto.getPlayerId()).isEqualTo(ENTITY_ID);
         assertThat(dto.getName()).isEqualTo("Peach Toadstool");
         assertThat(dto.getPicture()).isEqualTo("peach.png");
 
-        RankingEntity noPlayer = new RankingEntity();
-        noPlayer.setPoints(10);
+        RankingEntity noPlayer = TestFixtures.rankingEntity(TestFixtures.DEFAULT_ID, null, BARE_POINTS);
         RankingDTO noPlayerDto = rankingMapper.toDTO(noPlayer);
         assertThat(noPlayerDto.getName()).isNull();
     }

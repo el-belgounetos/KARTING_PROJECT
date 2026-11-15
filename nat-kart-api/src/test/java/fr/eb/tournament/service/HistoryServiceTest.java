@@ -1,15 +1,13 @@
 package fr.eb.tournament.service;
 
-import fr.eb.tournament.dto.ConsoleDTO;
-import fr.eb.tournament.dto.CupsDTO;
 import fr.eb.tournament.dto.HistoryDTO;
-import fr.eb.tournament.dto.RankingDTO;
 import fr.eb.tournament.entity.HistoryEntity;
 import fr.eb.tournament.entity.PlayerEntity;
 import fr.eb.tournament.exception.ResourceNotFoundException;
 import fr.eb.tournament.mapper.HistoryMapper;
 import fr.eb.tournament.repository.HistoryRepository;
 import fr.eb.tournament.repository.PlayerRepository;
+import fr.eb.tournament.support.TestFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,6 +28,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class HistoryServiceTest {
 
+    private static final int VICTORY_DELTA = -1;
+
     @Mock
     private HistoryRepository historyRepository;
     @Mock
@@ -47,7 +47,7 @@ class HistoryServiceTest {
     }
 
     @Test
-    void getPlayerHistoryMapsAllEntities() {
+    void getPlayerHistory_mapsAllEntities() {
         HistoryEntity entity = new HistoryEntity();
         HistoryDTO dto = new HistoryDTO();
         when(historyRepository.findAll()).thenReturn(List.of(entity));
@@ -60,59 +60,76 @@ class HistoryServiceTest {
     }
 
     @Test
-    void getPlayerHistoryByPlayerNameReturnsEmptyOnBlank() {
-        List<HistoryDTO> result = historyService.getPlayerHistoryByPlayerName("   ");
-        assertTrue(result.isEmpty());
+    void getPlayerHistoryByPlayerName_returnsEmptyOnBlankAndQueriesOnValidName() {
+        assertTrue(historyService.getPlayerHistoryByPlayerName("   ").isEmpty());
         verifyNoInteractions(historyRepository);
-    }
 
-    @Test
-    void getByNameAndId_update_and_deleteOperations() {
-        HistoryEntity entity = new HistoryEntity();
-        entity.setId(1L);
-        entity.setPoints(15);
-        entity.setVictory(true);
-        PlayerEntity player = new PlayerEntity();
-        player.setId(5L);
-        player.setName("Mario");
-        entity.setPlayer(player);
-
-        HistoryDTO dto = new HistoryDTO();
-        RankingDTO playerDto = new RankingDTO();
-        playerDto.setPlayerId(5L);
-        playerDto.setName("Mario");
-        dto.setPlayer(playerDto);
-        dto.setPoints(15);
-        dto.setVictory(true);
-        ConsoleDTO consoleDto = new ConsoleDTO();
-        consoleDto.setName("SNES");
-        consoleDto.setPicture("snes.png");
-        dto.setConsole(consoleDto);
-        CupsDTO cupsDto = new CupsDTO();
-        cupsDto.setName("Mushroom");
-        cupsDto.setPicture("mushroom.png");
-        dto.setCups(cupsDto);
+        PlayerEntity player = TestFixtures.playerEntity(TestFixtures.SECONDARY_ID, "Mario", null, null);
+        HistoryEntity entity = TestFixtures.historyEntity(
+                TestFixtures.DEFAULT_ID, player, TestFixtures.DEFAULT_POINTS, true);
+        HistoryDTO dto = TestFixtures.historyDto(
+                TestFixtures.SECONDARY_ID, "Mario", TestFixtures.DEFAULT_POINTS, true);
 
         when(historyRepository.findByPlayer_NameContainingIgnoreCase("Mario")).thenReturn(List.of(entity));
         when(historyMapper.toDTO(entity)).thenReturn(dto);
+
         assertEquals(1, historyService.getPlayerHistoryByPlayerName("Mario").size());
+    }
 
+    @Test
+    void getPlayerHistoryByPlayerId_handlesNullAndValidId() {
         assertTrue(historyService.getPlayerHistoryByPlayerId(null).isEmpty());
-        when(historyRepository.findByPlayer_Id(5L)).thenReturn(List.of(entity));
-        assertEquals(1, historyService.getPlayerHistoryByPlayerId(5L).size());
 
-        when(playerRepository.findById(5L)).thenReturn(Optional.of(player));
-        when(historyRepository.save(any(HistoryEntity.class))).thenReturn(entity);
+        PlayerEntity player = TestFixtures.playerEntity(TestFixtures.SECONDARY_ID, "Mario", null, null);
+        HistoryEntity entity = TestFixtures.historyEntity(
+                TestFixtures.DEFAULT_ID, player, TestFixtures.DEFAULT_POINTS, true);
+        HistoryDTO dto = TestFixtures.historyDto(
+                TestFixtures.SECONDARY_ID, "Mario", TestFixtures.DEFAULT_POINTS, true);
+
+        when(historyRepository.findByPlayer_Id(TestFixtures.SECONDARY_ID)).thenReturn(List.of(entity));
+        when(historyMapper.toDTO(entity)).thenReturn(dto);
+
+        assertEquals(1, historyService.getPlayerHistoryByPlayerId(TestFixtures.SECONDARY_ID).size());
+    }
+
+    @Test
+    void updatePlayerHistory_resolvesPlayerAndSavesEntity() {
+        PlayerEntity player = TestFixtures.playerEntity(TestFixtures.SECONDARY_ID, "Mario", null, null);
+        HistoryEntity saved = TestFixtures.historyEntity(
+                TestFixtures.DEFAULT_ID, player, TestFixtures.DEFAULT_POINTS, true);
+        HistoryDTO dto = TestFixtures.historyDto(
+                TestFixtures.SECONDARY_ID, "Mario", TestFixtures.DEFAULT_POINTS, true);
+
+        when(playerRepository.findById(TestFixtures.SECONDARY_ID)).thenReturn(Optional.of(player));
+        when(historyRepository.save(any(HistoryEntity.class))).thenReturn(saved);
+
         historyService.updatePlayerHistory(dto);
+
         verify(historyRepository).save(any(HistoryEntity.class));
+    }
 
-        when(historyRepository.findById(1L)).thenReturn(Optional.of(entity));
-        historyService.deleteHistoryById(1);
-        verify(rankingService).adjustPoints(5L, -15, -1);
-        verify(historyRepository).deleteById(1L);
+    @Test
+    void deleteHistoryById_adjustsRankingAndThrowsWhenMissing() {
+        PlayerEntity player = TestFixtures.playerEntity(TestFixtures.SECONDARY_ID, "Mario", null, null);
+        HistoryEntity entity = TestFixtures.historyEntity(
+                TestFixtures.DEFAULT_ID, player, TestFixtures.DEFAULT_POINTS, true);
 
-        when(historyRepository.findById(99L)).thenReturn(Optional.empty());
-        assertThrows(ResourceNotFoundException.class, () -> historyService.deleteHistoryById(99));
+        when(historyRepository.findById(TestFixtures.DEFAULT_ID)).thenReturn(Optional.of(entity));
+
+        historyService.deleteHistoryById((int) TestFixtures.DEFAULT_ID);
+
+        verify(rankingService).adjustPoints(
+                TestFixtures.SECONDARY_ID, -TestFixtures.DEFAULT_POINTS, VICTORY_DELTA);
+        verify(historyRepository).deleteById(TestFixtures.DEFAULT_ID);
+
+        when(historyRepository.findById(TestFixtures.MISSING_ID)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class,
+                () -> historyService.deleteHistoryById((int) TestFixtures.MISSING_ID));
+    }
+
+    @Test
+    void deleteHistoryByPlayer_and_deleteAllHistory_delegateToRepository() {
+        PlayerEntity player = TestFixtures.playerEntity(TestFixtures.SECONDARY_ID, "Mario", null, null);
 
         historyService.deleteHistoryByPlayer(player);
         verify(historyRepository).deleteByPlayer(player);

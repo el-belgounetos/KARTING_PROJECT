@@ -53,9 +53,9 @@ interface PlanningConsoleRow {
 }
 
 interface PlanningScoreInfo {
-    totalScore: number;
-    collisions?: number;
-    maxEncounters?: number;
+    score: number;
+    collisions: number;
+    maxRencontres: number;
 }
 
 interface TournamentPlanningResponse {

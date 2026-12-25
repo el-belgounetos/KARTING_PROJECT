@@ -22,6 +22,7 @@ const ORGANISER_PAGES: MenuItem[] = [
     RANKING_PAGE,
     { label: 'Champion Wheel', route: 'champion-wheel' },
     { label: 'Console Wheel', route: 'console-wheel' },
+    { label: 'Résultats des jeux', route: 'game-results' },
     { label: 'Score Management', route: 'score-management' },
     { label: 'Console Management', route: 'console-management' },
     { label: 'Joueurs & Équipes', route: 'players-teams' },

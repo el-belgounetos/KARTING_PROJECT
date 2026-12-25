@@ -23,6 +23,7 @@ import java.util.NoSuchElementException;
 public class ConsoleDiscoveryController {
 
     private final ConsoleDiscoveryService discoveryService;
+    private final GameCupService gameCupService;
 
     @GetMapping("/consoles")
     @Operation(summary = "Get all network-discovered and manual game stations/consoles")
@@ -60,6 +61,12 @@ public class ConsoleDiscoveryController {
         } catch (NoSuchElementException e) {
             return ResponseEntity.notFound().build();
         }
+    }
+
+    @GetMapping("/consoles/{stationId}/cups")
+    @Operation(summary = "Get the cups played on an approved station, read from its live service")
+    public ResponseEntity<List<GameCupDTO>> getCups(@PathVariable String stationId) {
+        return ResponseEntity.ok(gameCupService.getCups(stationId));
     }
 
     @PostMapping("/consoles/{stationId}/adjust-results")

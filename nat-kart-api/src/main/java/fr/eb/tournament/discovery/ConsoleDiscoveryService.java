@@ -2,6 +2,8 @@ package fr.eb.tournament.discovery;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import fr.eb.tournament.exception.ResourceNotFoundException;
+import fr.eb.tournament.util.LocalNetworkAddress;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
@@ -134,7 +136,8 @@ public class ConsoleDiscoveryService {
         String stationId = text(beacon, "station_id", "stationId")
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Balise refusée : l'identifiant du poste (station_id) est absent."));
-        Optional<String> host = text(beacon, "host", "ip_address", "ipAddress");
+        Optional<String> address = text(beacon, "host", "ip_address", "ipAddress")
+                .map(host -> reachableAddress(host, senderIp));
         Optional<Integer> port = number(beacon, "port");
         Optional<String> consoleName = text(beacon, "console_name", "consoleName", "detectedConsoleType",
                 "console_id", "consoleId");
@@ -144,11 +147,11 @@ public class ConsoleDiscoveryService {
 
         consoleRegistry.compute(stationId, (id, known) -> {
             if (known == null) {
-                log.info("[DISCOVERY] Discovered new console: {} at {}", stationId, host.orElse(senderIp));
+                log.info("[DISCOVERY] Discovered new console: {} at {}", stationId, address.orElse(senderIp));
                 return DiscoveredConsoleDTO.builder()
                         .stationId(stationId)
                         .stationName(text(beacon, "station_name", "stationName").orElse(stationId))
-                        .ipAddress(host.orElse(senderIp))
+                        .ipAddress(address.orElse(senderIp))
                         .port(port.orElse(DEFAULT_STATION_PORT))
                         .detectedConsoleType(consoleName.orElse(UNKNOWN_CONSOLE))
                         .detectedGameTitle(gameTitle.orElse(UNKNOWN_GAME))
@@ -164,8 +167,11 @@ public class ConsoleDiscoveryService {
                         .build();
             }
             known.setLastSeen(now);
-            host.ifPresent(known::setIpAddress);
-            port.ifPresent(known::setPort);
+            if (!STATUS_APPROVED.equals(known.getStatus())) {
+                // An accepted station is read at its address: a beacon must not send us to another PC
+                address.ifPresent(known::setIpAddress);
+                port.ifPresent(known::setPort);
+            }
             consoleName.ifPresent(known::setDetectedConsoleType);
             gameTitle.ifPresent(known::setDetectedGameTitle);
             if (STATUS_DISCOVERED.equals(known.getStatus())) {
@@ -174,6 +180,15 @@ public class ConsoleDiscoveryService {
             }
             return known;
         });
+    }
+
+    /**
+     * A station open only to its own PC announces 127.0.0.1. Seen from here that address is this PC:
+     * keep the sender's one, so that another station is never read in its place.
+     */
+    private static String reachableAddress(String host, String senderIp) {
+        boolean onlyItsOwnPc = "localhost".equalsIgnoreCase(host) || host.startsWith("127.");
+        return onlyItsOwnPc && senderIp != null && !LocalNetworkAddress.isThisPc(senderIp) ? senderIp : host;
     }
 
     private static Optional<String> text(Map<String, Object> beacon, String... names) {
@@ -195,6 +210,11 @@ public class ConsoleDiscoveryService {
 
     public Optional<DiscoveredConsoleDTO> getConsoleById(String stationId) {
         return Optional.ofNullable(consoleRegistry.get(stationId));
+    }
+
+    public DiscoveredConsoleDTO requireConsole(String stationId) {
+        return getConsoleById(stationId).orElseThrow(() -> new ResourceNotFoundException(
+                "Ce poste n'est plus connu. Attendez qu'il s'annonce de nouveau, puis rechargez la page."));
     }
 
     public DiscoveredConsoleDTO createManualStation(ManualStationCreationDTO dto) {

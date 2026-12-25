@@ -124,6 +124,16 @@ Le fichier de configuration principal se trouve dans :
   - **Password :** *(vide)*
 - **Site et API :** le site appelle `/api` et `/images` sur sa propre adresse ; `nat-kart/proxy.conf.mjs` (ou nginx avec Docker) les transmet à l'API.
 
+### Résultats des jeux
+La page « Résultats des jeux » reprend les coupes lues par le service en direct des consoles :
+1. Lancer le service en direct. Le poste s'annonce et apparaît dans la page ; cliquer « Connecter ce poste ».
+2. Pour chaque coupe, choisir qui tenait J1 à J4. Le jeu connaît les manettes, pas les personnes : rien n'est deviné.
+3. Cliquer « Enregistrer cette coupe ». Une coupe ne compte qu'une fois, même après un redémarrage.
+
+- **Service sur un autre PC :** mettre `"host": "0.0.0.0"` dans son `config.json`, sur un réseau fermé seulement.
+- **Après un redémarrage de l'API :** reconnecter le poste ; les coupes déjà enregistrées restent signalées.
+- **Erreur de joueur :** supprimer les lignes dans l'historique de « Score Management », puis saisir les points à la main.
+
 ### Règle des égalités
 Plus de points, puis plus de victoires, puis meilleur dernier résultat, puis **rang partagé** (1, 1, 3). Elle est écrite à un seul
 endroit : `RankingOrder.java`.

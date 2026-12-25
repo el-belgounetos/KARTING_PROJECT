@@ -88,6 +88,14 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handles a station that cannot be read - returns 502 Bad Gateway: this service itself works.
+     */
+    @ExceptionHandler(StationUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleStation(StationUnavailableException ex) {
+        return error(HttpStatus.BAD_GATEWAY, ex.getMessage());
+    }
+
+    /**
      * Handles a database constraint (duplicate or missing value) that no check had caught before.
      */
     @ExceptionHandler(DataIntegrityViolationException.class)

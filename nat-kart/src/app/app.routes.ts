@@ -12,6 +12,7 @@ export const routes: Routes = [
   { path: 'login', component: LoginComponent },
   { path: 'champion-wheel', component: ChampionWheelComponent, canActivate: [adminGuard] },
   { path: 'score-management', component: ScoreManagementComponent, canActivate: [adminGuard] },
+  { path: 'game-results', canActivate: [adminGuard], loadComponent: () => import('./component/game-results/game-results.component').then(m => m.GameResultsComponent) },
   { path: 'console-wheel', component: ConsoleWheelComponent, canActivate: [adminGuard] },
   { path: 'console-management', component: ConsoleManagementComponent, canActivate: [adminGuard] },
   { path: 'players-teams', canActivate: [adminGuard], loadComponent: () => import('./component/players-teams-management/players-teams-management.component').then(m => m.PlayersTeamsManagementComponent) },

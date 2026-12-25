@@ -114,6 +114,21 @@ class MatchValidationServiceTest {
     }
 
     @Test
+    void twoTiedPlayersShareAPlaceAndTheImagesFollow() {
+        MatchResultValidationDTO match = match(
+                slot("J1").playerId(ALICE).rank(1).pointsAwarded(FIRST_POINTS).build(),
+                slot("J2").playerId(BOB).rank(1).pointsAwarded(FIRST_POINTS).build());
+        match.setConsolePicture("snes.png");
+        match.setCupPicture("mushroom.png");
+
+        validationService.commitMatchResults(match);
+
+        verify(resultService).addResults(REQUEST, List.of(
+                new ResultLine(ALICE, FIRST_POINTS, true, "SNES", "snes.png", "Mushroom", "mushroom.png"),
+                new ResultLine(BOB, FIRST_POINTS, true, "SNES", "snes.png", "Mushroom", "mushroom.png")));
+    }
+
+    @Test
     void aMatchWithoutIdentifierOrResultsIsRefused() {
         MatchResultValidationDTO match = match(slot("J1").playerId(ALICE).rank(1).pointsAwarded(1).build());
         match.setRequestId(null);

@@ -25,10 +25,14 @@ public class MatchResultValidationDTO {
     private String stationId;
     @Size(max = ResultRequestDTO.MAX_NAME_LENGTH, message = "Le nom de la console est trop long")
     private String consoleName;
+    @Size(max = ResultRequestDTO.MAX_NAME_LENGTH, message = "Le nom de l'image de la console est trop long")
+    private String consolePicture;
     @Size(max = ResultRequestDTO.MAX_NAME_LENGTH, message = "Le titre du jeu est trop long")
     private String gameTitle;
     @Size(max = ResultRequestDTO.MAX_NAME_LENGTH, message = "Le nom de la coupe est trop long")
     private String stageOrTrack;
+    @Size(max = ResultRequestDTO.MAX_NAME_LENGTH, message = "Le nom de l'image de la coupe est trop long")
+    private String cupPicture;
     /** What the organiser has to know about these results, for example that the game sent nothing. */
     private String notice;
     private List<SlotResultDTO> results;

@@ -66,6 +66,13 @@ public class ResultService {
         return true;
     }
 
+    /**
+     * Tells whether the points of this request have already been added.
+     */
+    public boolean isRecorded(String requestId) {
+        return processedRequestRepository.existsById(requestId);
+    }
+
     private HistoryEntity toHistory(ResultLine line) {
         PlayerEntity player = playerRepository.findById(line.playerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Joueur introuvable (identifiant "

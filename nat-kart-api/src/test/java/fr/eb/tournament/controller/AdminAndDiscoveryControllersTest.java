@@ -5,6 +5,7 @@ import fr.eb.tournament.discovery.ConsoleApprovalRequestDTO;
 import fr.eb.tournament.discovery.ConsoleDiscoveryController;
 import fr.eb.tournament.discovery.ConsoleDiscoveryService;
 import fr.eb.tournament.discovery.DiscoveredConsoleDTO;
+import fr.eb.tournament.discovery.GameCupService;
 import fr.eb.tournament.discovery.ManualStationCreationDTO;
 import fr.eb.tournament.discovery.MatchResultValidationDTO;
 import fr.eb.tournament.dto.MirrorStatusDTO;
@@ -72,6 +73,8 @@ class AdminAndDiscoveryControllersTest {
     private MirrorSyncService mirrorSyncService;
     @Mock
     private ConsoleDiscoveryService discoveryService;
+    @Mock
+    private GameCupService gameCupService;
 
     private MockMvc adminMockMvc;
     private MockMvc discoveryMockMvc;
@@ -90,7 +93,8 @@ class AdminAndDiscoveryControllersTest {
         ReflectionTestUtils.setField(adminController, "qrCodeHeight", QR_SIZE);
 
         adminMockMvc = MockMvcBuilders.standaloneSetup(adminController).build();
-        discoveryMockMvc = MockMvcBuilders.standaloneSetup(new ConsoleDiscoveryController(discoveryService)).build();
+        discoveryMockMvc = MockMvcBuilders.standaloneSetup(
+                new ConsoleDiscoveryController(discoveryService, gameCupService)).build();
     }
 
     @Test

@@ -33,6 +33,10 @@ backup:
   interval: PT10M
   keep: 100
 
+# Lecture des coupes sur les postes de jeu, à la demande de l'organisateur.
+discovery:
+  station-timeout: PT3S
+
 logging:
   level:
     root: INFO

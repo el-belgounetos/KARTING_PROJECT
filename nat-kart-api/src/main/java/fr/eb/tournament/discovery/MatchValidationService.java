@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -132,7 +133,7 @@ public class MatchValidationService {
         String consoleName = firstNonBlank(match.getConsoleName(), DEFAULT_CONSOLE_NAME);
         String cupName = firstNonBlank(match.getStageOrTrack(), match.getGameTitle(), DEFAULT_STAGE_TITLE);
         Set<Long> players = new HashSet<>();
-        Set<Integer> ranks = new HashSet<>();
+        Map<Integer, Integer> pointsByRank = new HashMap<>();
         List<ResultLine> lines = new ArrayList<>();
 
         for (SlotResultDTO slot : match.getResults()) {
@@ -144,11 +145,13 @@ public class MatchValidationService {
             if (!players.add(playerId)) {
                 throw refused(slot, "ce joueur est déjà sur une autre manette");
             }
-            if (!ranks.add(slot.getRank())) {
-                throw refused(slot, "la place " + slot.getRank() + " est déjà donnée à une autre manette");
+            Integer pointsAtRank = pointsByRank.putIfAbsent(slot.getRank(), slot.getPointsAwarded());
+            if (pointsAtRank != null && !pointsAtRank.equals(slot.getPointsAwarded())) {
+                // Two tied players share a place; with other points one of the places is wrong
+                throw refused(slot, "la place " + slot.getRank() + " est déjà donnée à une autre manette, avec d'autres points");
             }
             lines.add(new ResultLine(playerId, slot.getPointsAwarded(), slot.getRank() == FIRST_PLACE_RANK,
-                    consoleName, null, cupName, null));
+                    consoleName, match.getConsolePicture(), cupName, match.getCupPicture()));
         }
         if (lines.isEmpty()) {
             throw new IllegalArgumentException("Aucun résultat à valider : aucune manette n'est remplie.");

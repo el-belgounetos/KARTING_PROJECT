@@ -28,6 +28,17 @@ public final class LocalNetworkAddress {
         return fromDefaultRoute().or(LocalNetworkAddress::fromNetworkCards);
     }
 
+    /** True when this address belongs to this PC. The text must be an address: no name is looked up. */
+    public static boolean isThisPc(String ipAddress) {
+        try {
+            InetAddress address = InetAddress.ofLiteral(ipAddress);
+            return address.isLoopbackAddress() || NetworkInterface.getByInetAddress(address) != null;
+        } catch (IOException | IllegalArgumentException e) {
+            log.debug("Address {} could not be compared: {}", ipAddress, e.getMessage());
+            return false;
+        }
+    }
+
     /** Connecting a UDP socket sends nothing. */
     private static Optional<String> fromDefaultRoute() {
         try (DatagramSocket socket = new DatagramSocket()) {

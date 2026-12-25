@@ -1,0 +1,116 @@
+<div class="fixed inset-0 w-full h-full bg-cover bg-center -z-10 blur-[3px]"
+  [style.background-image]="'url(' + imageService.getWallpaperUrl('wallpaper4.jpeg') + ')'"></div>
+
+<main class="min-h-screen w-full p-4 lg:p-8 flex flex-col items-center gap-6 bg-[rgba(45,45,45,0.7)] text-white">
+  <h1 class="text-[clamp(1.5rem,4vw,2.5rem)] font-bold drop-shadow-md text-center">Résultats des jeux</h1>
+
+  <section aria-labelledby="stations-title"
+    class="w-full max-w-[1000px] bg-gray-700/90 rounded-2xl p-6 border border-white/10 flex flex-col gap-4">
+    <div class="flex items-center justify-between gap-4">
+      <h2 id="stations-title" class="text-xl font-bold">Postes de jeu</h2>
+      <p-button label="Actualiser" icon="pi pi-refresh" severity="secondary" (onClick)="loadStations()" />
+    </div>
+
+    @for (item of stations(); track item.stationId) {
+    <div class="flex flex-wrap items-center gap-4 p-3 rounded-lg bg-black/20">
+      <div class="flex-1 min-w-[200px]">
+        <div class="font-bold">{{ item.stationName }}</div>
+        <div class="text-white/80 text-sm">{{ item.detectedGameTitle }} ({{ item.ipAddress }}:{{ item.port }})</div>
+      </div>
+      <p-button [label]="isConnected(item) ? 'Voir les coupes' : 'Connecter ce poste'" icon="pi pi-list"
+        (onClick)="open(item)" />
+      @if (isConnected(item)) {
+      <p-button label="Déconnecter" severity="secondary" (onClick)="disconnect(item)" />
+      }
+    </div>
+    } @empty {
+    <p>Aucun poste trouvé. Lancez le service en direct sur le PC des consoles : il s'annonce tout seul en quelques
+      secondes. Les résultats peuvent toujours être saisis à la main dans « Score Management ».</p>
+    }
+  </section>
+
+  @if (station(); as current) {
+  <section aria-labelledby="cups-title" class="w-full max-w-[1000px] flex flex-col gap-4">
+    <div class="flex items-center justify-between gap-4">
+      <h2 id="cups-title" class="text-xl font-bold">Coupes jouées sur {{ current.stationName }}</h2>
+      <p-button label="Relire" icon="pi pi-refresh" severity="secondary" [loading]="loadingService.loading()"
+        (onClick)="loadCups(current)" />
+    </div>
+
+    @if (loaded() && entries().length === 0) {
+    <p class="bg-gray-700/90 rounded-2xl p-6">Aucune coupe terminée ou commencée par une personne aujourd'hui.</p>
+    }
+
+    @for (entry of entries(); track entry.cup.requestId) {
+    <article class="bg-gray-700/90 rounded-2xl p-6 border border-white/10 flex flex-col gap-4"
+      [attr.aria-label]="entry.cup.consoleName + ' ' + entry.cup.cupName">
+      <header class="flex flex-wrap items-center gap-3">
+        <h3 class="text-lg font-bold flex-1">{{ entry.cup.consoleName }}, {{ entry.cup.cupName }}</h3>
+        <span class="text-white/80 text-sm">{{ entry.cup.startedAt | date: 'dd/MM HH:mm' }},
+          {{ entry.cup.raceCount }} course(s)</span>
+        @if (entry.cup.recorded) {
+        <span class="px-3 py-1 rounded bg-green-700 text-sm">Enregistrée</span>
+        } @else if (!entry.cup.finished) {
+        <span class="px-3 py-1 rounded bg-amber-700 text-sm">Fin non annoncée</span>
+        }
+      </header>
+
+      @if (entry.cup.recorded) {
+      <p class="text-white/80 text-sm">Pour corriger : supprimez ses lignes dans l'historique de « Score Management »,
+        puis saisissez les points à la main.</p>
+      } @else {
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <p-select styleClass="w-full" ariaLabel="Console du tournoi" [options]="consoles()" optionLabel="name"
+          placeholder="Choisir une console" [ngModel]="entry.console" (ngModelChange)="chooseConsole(entry, $event)" />
+        <p-select styleClass="w-full" ariaLabel="Coupe du tournoi" [options]="entry.console?.cups ?? []"
+          optionLabel="name" placeholder="Choisir une coupe" [ngModel]="entry.tournamentCup"
+          (ngModelChange)="chooseCup(entry, $event)" />
+      </div>
+      }
+
+      <table class="w-full text-left">
+        <thead>
+          <tr class="text-white/80 text-sm">
+            <th class="p-2">Place</th>
+            <th class="p-2">Manette</th>
+            <th class="p-2">Personnage</th>
+            <th class="p-2">Points</th>
+            @if (!entry.cup.recorded) {
+            <th class="p-2">Joueur</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (slot of entry.cup.results; track slot.slotId) {
+          <tr class="border-t border-white/10">
+            <td class="p-2">{{ slot.rank }}</td>
+            <td class="p-2 font-bold">{{ slot.slotId }}</td>
+            <td class="p-2">{{ slot.characterName }}</td>
+            <td class="p-2">{{ slot.pointsAwarded }}</td>
+            @if (!entry.cup.recorded) {
+            <td class="p-2">
+              <p-select styleClass="w-full" [ariaLabel]="'Joueur de la manette ' + slot.slotId" [options]="players()"
+                optionLabel="name" optionValue="playerId" [filter]="true" [showClear]="true"
+                placeholder="Ne pas compter" [ngModel]="entry.players[slot.slotId]"
+                (ngModelChange)="choosePlayer(entry, slot.slotId, $event)" />
+            </td>
+            }
+          </tr>
+          }
+        </tbody>
+      </table>
+
+      @if (!entry.cup.recorded) {
+      <div class="flex flex-wrap items-center justify-end gap-4">
+        @if (missingIn(entry); as missing) {
+        <span class="text-white/80 text-sm">{{ missing }}</span>
+        }
+        <p-button label="Enregistrer cette coupe" icon="pi pi-check" [disabled]="missingIn(entry) !== null"
+          [loading]="loadingService.loading()" (onClick)="validate(entry)" />
+      </div>
+      }
+    </article>
+    }
+  </section>
+  }
+</main>

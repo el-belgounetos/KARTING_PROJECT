@@ -11,9 +11,10 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-natkart}
       POSTGRES_USER: ${POSTGRES_USER:-kart_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kart_secret}
+      # Sans valeur, PostgreSQL refuse de demarrer et le dit : la definir dans .env
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -35,17 +36,28 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-default}
-      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:h2:file:/app/data/natkart}
-      SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-sa}
-      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-}
-      DISCOVERY_UDP_PORT: ${DISCOVERY_UDP_PORT:-45454}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://localhost:80}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?mot de passe d'administration absent - copier .env.example en .env et remplir ADMIN_PASSWORD}
+      NATKART_DATA_DIR: /app/data
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:4200}
+      # Lues seulement avec le profil postgres
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-natkart}
+      POSTGRES_USER: ${POSTGRES_USER:-kart_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      MIRROR_ENABLED: ${MIRROR_ENABLED:-false}
+      MIRROR_PUSH_URL: ${MIRROR_PUSH_URL:-}
+      MIRROR_PUBLIC_URL: ${MIRROR_PUBLIC_URL:-}
+      MIRROR_AUTH_TOKEN: ${MIRROR_AUTH_TOKEN:-}
+      MIRROR_TIMEOUT_MS: ${MIRROR_TIMEOUT_MS:-2500}
+      MIRROR_SNAPSHOT_FILE_NAME: ${MIRROR_SNAPSHOT_FILE_NAME:-ranking.json}
     ports:
-      - "8080:8080"
-      - "45454:45454/udp"
+      # Les telephones passent par le site : l'API n'est ouverte que sur ce PC.
+      - "127.0.0.1:${SERVER_PORT:-8081}:8081"
+      - "${DISCOVERY_UDP_PORT:-45454}:45454/udp"
     volumes:
       - api_data:/app/data
-      - ./images:/app/images
+      # L'API cherche les images a cote de son dossier de travail (/app) : /images
+      - ./images:/images
     networks:
       - gmk-network
 

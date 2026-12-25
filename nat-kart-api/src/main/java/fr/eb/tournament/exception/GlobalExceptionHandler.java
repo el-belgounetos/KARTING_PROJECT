@@ -2,13 +2,18 @@ package fr.eb.tournament.exception;
 
 import fr.eb.tournament.dto.ErrorResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
@@ -71,6 +76,56 @@ public class GlobalExceptionHandler {
                 ex.getMessage(),
                 LocalDateTime.now());
         return new ResponseEntity<>(error, HttpStatus.BAD_REQUEST);
+    }
+
+    /**
+     * Handles ConflictException - returns 409 Conflict with a message meant for the organiser.
+     */
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ErrorResponse> handleConflict(ConflictException ex) {
+        log.warn("Conflict: {}", ex.getMessage());
+        return error(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    /**
+     * Handles a database constraint (duplicate or missing value) that no check had caught before.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException ex) {
+        log.warn("Database constraint refused a write", ex);
+        return error(HttpStatus.CONFLICT,
+                "Une valeur existe déjà ou est incomplète. Rien n'a été enregistré.");
+    }
+
+    /**
+     * Handles a body that is not valid JSON or holds a value of the wrong type.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        log.warn("Unreadable request body: {}", ex.getMessage());
+        return error(HttpStatus.BAD_REQUEST, "Demande illisible : un champ est vide ou n'a pas la bonne forme.");
+    }
+
+    /**
+     * Handles an address that does not exist, such as a missing image.
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, "Adresse introuvable");
+    }
+
+    /**
+     * Handles a request refused by Spring Security, forwarded by SecurityConfig.
+     */
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ErrorResponse> handleAuthentication(AuthenticationException ex) {
+        return error(HttpStatus.UNAUTHORIZED, ex instanceof BadCredentialsException
+                ? "Mot de passe d'administration incorrect."
+                : "Mot de passe d'administration demandé.");
+    }
+
+    private static ResponseEntity<ErrorResponse> error(HttpStatus status, String message) {
+        return new ResponseEntity<>(new ErrorResponse(status.value(), message, LocalDateTime.now()), status);
     }
 
     /**

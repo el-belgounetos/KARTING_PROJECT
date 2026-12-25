@@ -2,11 +2,14 @@ package fr.eb.tournament.discovery;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 
 /**
@@ -63,7 +66,7 @@ public class ConsoleDiscoveryController {
     @Operation(summary = "Save or adjust the player-to-slot mapping and points before final commit")
     public ResponseEntity<Void> adjustResults(
             @PathVariable String stationId,
-            @RequestBody MatchResultValidationDTO results) {
+            @Valid @RequestBody MatchResultValidationDTO results) {
         discoveryService.updateStagedResults(stationId, results);
         return ResponseEntity.ok().build();
     }
@@ -72,7 +75,7 @@ public class ConsoleDiscoveryController {
     @Operation(summary = "Validate scores and award tournament points per console after admin verification/adjustment")
     public ResponseEntity<DiscoveredConsoleDTO> commitResults(
             @PathVariable String stationId,
-            @RequestBody MatchResultValidationDTO validationDTO) {
+            @Valid @RequestBody MatchResultValidationDTO validationDTO) {
         validationDTO.setStationId(stationId);
         DiscoveredConsoleDTO console = discoveryService.commitMatchResults(validationDTO);
         return ResponseEntity.ok(console);
@@ -103,12 +106,13 @@ public class ConsoleDiscoveryController {
     @PostMapping("/beacon")
     @Operation(summary = "Manual HTTP registration / beacon endpoint for consoles outside UDP broadcast scope")
     public ResponseEntity<Void> receiveBeacon(
-            @RequestBody DiscoveredConsoleDTO beaconDTO,
-            @RequestHeader(value = "X-Forwarded-For", required = false) String forwardIp) {
-        if (forwardIp != null && !forwardIp.isBlank()) {
-            beaconDTO.setIpAddress(forwardIp.split(",")[0].trim());
-        }
-        discoveryService.registerManual(beaconDTO);
+            @RequestBody Map<String, Object> beacon,
+            @RequestHeader(value = "X-Forwarded-For", required = false) String forwardIp,
+            HttpServletRequest request) {
+        String senderIp = forwardIp != null && !forwardIp.isBlank()
+                ? forwardIp.split(",")[0].trim()
+                : request.getRemoteAddr();
+        discoveryService.registerBeacon(beacon, senderIp);
         return ResponseEntity.accepted().build();
     }
 }

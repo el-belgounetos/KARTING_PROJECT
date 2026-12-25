@@ -1,22 +1,51 @@
+# Seule configuration de l'API. application-postgres.yml ne change que la base de données.
 spring:
   application:
-    name: kart-api
+    name: tournament-api
   servlet:
     multipart:
       max-file-size: ${image.upload.max-size-mb}MB
       max-request-size: ${image.upload.max-size-mb}MB
+  datasource:
+    url: jdbc:h2:file:${NATKART_DATA_DIR:./data}/natkart
+    username: sa
+    password: ""
   h2:
     console:
-      enabled: true
-  datasource:
-    url: jdbc:h2:mem:testdb
-    driverClassName: org.h2.Driver
-    username: sa
-    password:
+      enabled: false
   jpa:
     hibernate:
       ddl-auto: update
-    database-platform: org.hibernate.dialect.H2Dialect
+    show-sql: false
+
+server:
+  # Le service en direct des consoles garde le 8080.
+  port: ${SERVER_PORT:8081}
+
+# Obligatoire et sans valeur par défaut : l'API refuse de démarrer sans lui et dit quoi faire.
+admin:
+  password: ${ADMIN_PASSWORD:}
+
+# Copie régulière de la base H2 dans un fichier daté (voir README, « Sauvegarde »).
+backup:
+  enabled: ${BACKUP_ENABLED:true}
+  directory: ${NATKART_DATA_DIR:./data}/backups
+  interval: PT10M
+  keep: 100
+
+logging:
+  level:
+    root: INFO
+    fr.eb.tournament: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %logger{36} - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+  file:
+    name: logs/nat-kart-api.log
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 30
 
 # Custom image upload configuration (single source of truth)
 image:
@@ -25,9 +54,9 @@ image:
     compression-threshold-mb: 3      # Files larger than this are compressed
     target-size-mb: 3                # Target size after compression
 
-# Frontend & static images configuration
+# Address of the site written in the QR code. "localhost" is replaced by the network address of this PC.
 frontend:
-  url: http://localhost:4200
+  url: ${FRONTEND_URL:http://localhost:4200}
 
 images:
   location: ${IMAGES_LOCATION:file:../images/}

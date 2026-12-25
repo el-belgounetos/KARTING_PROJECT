@@ -6,7 +6,7 @@
 <nav class="card h-[5vh] sticky top-0 z-50" aria-label="Navigation principale">
   <p-tabs [value]="activeItem()" (valueChange)="onActiveItemChange($event)">
     <p-tablist>
-      @for (item of items; track item.label; let idx = $index) {
+      @for (item of items(); track item.label; let idx = $index) {
       <p-tab [value]="idx">{{ item.label }}</p-tab>
       }
     </p-tablist>

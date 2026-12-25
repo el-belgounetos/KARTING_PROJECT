@@ -231,7 +231,7 @@ export class PlayersTeamsManagementComponent implements OnInit {
       rejectLabel: 'Annuler',
       acceptButtonStyleClass: 'p-button-danger',
       accept: () => {
-        this.apiService.delete(`players/${player.pseudo}`)
+        this.apiService.delete(`players/${encodeURIComponent(player.pseudo)}`)
           .pipe(takeUntilDestroyed(this.destroyRef))
           .subscribe({
             next: () => {
@@ -241,7 +241,7 @@ export class PlayersTeamsManagementComponent implements OnInit {
             },
             error: (err) => {
               console.error('Error deleting player:', err);
-              this.notificationService.error('Erreur', 'Impossible de supprimer le joueur');
+              this.notificationService.error('Erreur', this.apiService.errorMessage(err, 'Impossible de supprimer le joueur'));
             }
           });
       }
@@ -370,7 +370,7 @@ export class PlayersTeamsManagementComponent implements OnInit {
             },
             error: (err) => {
               console.error('Error deleting team:', err);
-              this.notificationService.error('Erreur', 'Impossible de supprimer l\'équipe');
+              this.notificationService.error('Erreur', this.apiService.errorMessage(err, 'Impossible de supprimer l\'équipe'));
             }
           });
       }

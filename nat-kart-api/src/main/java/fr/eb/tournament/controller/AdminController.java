@@ -10,6 +10,7 @@ import fr.eb.tournament.service.PlayerService;
 import fr.eb.tournament.service.TeamService;
 import fr.eb.tournament.service.TournamentConfigService;
 import fr.eb.tournament.service.QRCodeService;
+import fr.eb.tournament.util.LocalNetworkAddress;
 import org.springframework.beans.factory.annotation.Value;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
@@ -127,12 +128,11 @@ public class AdminController {
 				// Utilise l'URL du frontend configurée dans application.yml
 				rankingUrl = frontendUrl + RANKING_PATH;
 
-				// Si l'URL contient localhost ou 127.0.0.1, la remplacer par le hostname de la machine
-				// pour permettre l'accès depuis d'autres appareils (mobiles)
+				// Un téléphone ne connaît pas « localhost » : y mettre l'adresse de ce PC sur le réseau
 				if (rankingUrl.contains(LOCALHOST_HOSTNAME) || rankingUrl.contains(LOCALHOST_IPV4)) {
-					String hostname = java.net.InetAddress.getLocalHost().getHostName();
-					rankingUrl = rankingUrl.replace(LOCALHOST_HOSTNAME, hostname);
-					rankingUrl = rankingUrl.replace(LOCALHOST_IPV4, hostname);
+					String networkAddress = LocalNetworkAddress.find().orElse(LOCALHOST_HOSTNAME);
+					rankingUrl = rankingUrl.replace(LOCALHOST_HOSTNAME, networkAddress);
+					rankingUrl = rankingUrl.replace(LOCALHOST_IPV4, networkAddress);
 				}
 			}
 

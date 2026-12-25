@@ -10,6 +10,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -87,11 +89,36 @@ class ConsoleDiscoveryServiceTest {
         assertEquals("snes-1", committed.getStationId());
         verify(matchValidationService).commitMatchResults(validation);
 
-        DiscoveredConsoleDTO manualDto = DiscoveredConsoleDTO.builder().stationName("Manual").build();
-        discoveryService.registerManual(manualDto);
-        assertNotNull(manualDto.getStationId());
-        assertEquals(ConsoleDiscoveryService.STATUS_DISCOVERED, manualDto.getStatus());
-
         discoveryService.stopListener();
+    }
+
+    @Test
+    void aKnownStationKeepsItsApprovalAndItsPlayersAtEachBeacon() {
+        Map<String, Object> beacon = Map.of("station_id", "n64-1", "console_name", "N64", "host", "192.168.1.51");
+        discoveryService.registerBeacon(beacon, "127.0.0.1");
+        ConsoleApprovalRequestDTO approval = new ConsoleApprovalRequestDTO();
+        approval.setConfirmedConsoleType("N64 du salon");
+        approval.setPlayerSlotIds(Map.of("J1", 7L));
+        discoveryService.approveConsole("n64-1", approval);
+
+        discoveryService.registerBeacon(beacon, "127.0.0.1");
+        discoveryService.registerBeacon(Map.of("stationId", "n64-1", "consoleName", "Nintendo 64"), "127.0.0.1");
+
+        assertEquals(1, discoveryService.getAllDiscoveredConsoles().size());
+        DiscoveredConsoleDTO station = discoveryService.getConsoleById("n64-1").orElseThrow();
+        assertEquals(ConsoleDiscoveryService.STATUS_APPROVED, station.getStatus());
+        assertEquals(Map.of("J1", 7L), station.getPlayerSlotIds());
+        assertEquals("N64 du salon", station.getConfirmedConsoleType());
+        assertEquals("Nintendo 64", station.getDetectedConsoleType());
+        assertEquals("192.168.1.51", station.getIpAddress());
+    }
+
+    @Test
+    void aBeaconThatDoesNotSayWhoItIsCreatesNoStation() {
+        assertThrows(IllegalArgumentException.class,
+                () -> discoveryService.registerBeacon(Map.of("console_name", "SNES"), "192.168.1.52"));
+        discoveryService.processBeaconPayload("{\"console_name\":\"SNES\"}", "192.168.1.52");
+
+        assertTrue(discoveryService.getAllDiscoveredConsoles().isEmpty());
     }
 }

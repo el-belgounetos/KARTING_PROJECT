@@ -4,6 +4,8 @@ import fr.eb.tournament.dto.PlayerDTO;
 import fr.eb.tournament.dto.PlayerStatsDTO;
 import fr.eb.tournament.entity.PlayerEntity;
 import fr.eb.tournament.entity.TeamEntity;
+import fr.eb.tournament.exception.ConflictException;
+import fr.eb.tournament.exception.ResourceNotFoundException;
 import fr.eb.tournament.mapper.PlayerMapper;
 import fr.eb.tournament.repository.PlayerRepository;
 import fr.eb.tournament.repository.TeamRepository;
@@ -19,6 +21,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -73,11 +76,13 @@ class PlayerServiceTest {
     }
 
     @Test
-    void createPlayer_skipsDuplicateAndCreatesNewWithTeamAndAvatarPoolRemoval() {
+    void createPlayer_reportsDuplicateAndCreatesNewWithTeamAndAvatarPoolRemoval() {
         PlayerDTO dup = TestFixtures.playerDto(null, "Existing", null, null);
         when(playerRepository.existsByPseudoIgnoreCase("Existing")).thenReturn(true);
 
-        playerService.createPlayer(dup);
+        assertThatThrownBy(() -> playerService.createPlayer(dup))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("Existing");
         verify(playerRepository, never()).save(any());
 
         PlayerDTO input = TestFixtures.playerDto(PLAYER_ID, "Luigi", "luigi.png", TestFixtures.SECONDARY_ID);
@@ -100,8 +105,23 @@ class PlayerServiceTest {
     }
 
     @Test
+    void updatePlayer_reportsUnknownPlayerAndTakenPseudo() {
+        PlayerDTO update = TestFixtures.playerDto(PLAYER_ID, "Taken", null, null);
+        when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> playerService.updatePlayer(update)).isInstanceOf(ResourceNotFoundException.class);
+
+        when(playerRepository.findById(PLAYER_ID))
+                .thenReturn(Optional.of(TestFixtures.playerEntity(PLAYER_ID, "Old", null, null)));
+        when(playerRepository.existsByPseudoIgnoreCase("Taken")).thenReturn(true);
+        assertThatThrownBy(() -> playerService.updatePlayer(update)).isInstanceOf(ConflictException.class);
+
+        verify(playerRepository, never()).save(any());
+    }
+
+    @Test
     void updatePlayer_handlesNullIdAndPictureSwapAndTeamRemoval() {
-        playerService.updatePlayer(new PlayerDTO());
+        assertThatThrownBy(() -> playerService.updatePlayer(new PlayerDTO()))
+                .isInstanceOf(IllegalArgumentException.class);
         verify(playerRepository, never()).findById(any());
 
         PlayerEntity existing = TestFixtures.playerEntity(PLAYER_ID, "Old", "mario.png", null);

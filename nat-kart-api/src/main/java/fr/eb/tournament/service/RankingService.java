@@ -1,6 +1,7 @@
 package fr.eb.tournament.service;
 
 import fr.eb.tournament.dto.RankingDTO;
+import fr.eb.tournament.entity.HistoryEntity;
 import fr.eb.tournament.entity.PlayerEntity;
 import fr.eb.tournament.entity.RankingEntity;
 import fr.eb.tournament.event.RankingUpdatedEvent;
@@ -16,6 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Service for managing player rankings and scores.
@@ -31,14 +34,16 @@ public class RankingService {
     private final ApplicationEventPublisher eventPublisher;
 
     /**
-     * Get all rankings sorted by points (highest first).
+     * Get all rankings from first to last, see RankingOrder.
      *
      * @return List of ranking DTOs
      */
     public List<RankingDTO> getAllRanks() {
-        return rankingRepository.findAllByOrderByPointsDesc().stream()
-                .map(entity -> {
+        return currentStandings().stream()
+                .map(standing -> {
+                    RankingEntity entity = standing.ranking();
                     RankingDTO dto = rankingMapper.toDTO(entity);
+                    dto.setRank(standing.rank());
                     // Set total games (not handled by mapper to avoid repository dependency)
                     Long count = historyRepository.countByPlayer(entity.getPlayer());
                     dto.setTotalGames(count != null ? count.intValue() : 0);
@@ -48,7 +53,8 @@ public class RankingService {
     }
 
     /**
-     * Update points and victories for a player by their ID.
+     * Replace the points and victories of a player. To add a result, use ResultService:
+     * a total sent by a screen erases what another one has just added.
      *
      * @param playerId  The player's ID
      * @param newPoints New points value
@@ -56,6 +62,7 @@ public class RankingService {
      */
     @Transactional
     public void updatePointsByPlayerId(@NonNull Long playerId, int newPoints, int victory) {
+        lockRankings();
         // Find player by ID
         PlayerEntity player = playerRepository.findById(playerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Player not found with id: " + playerId));
@@ -89,6 +96,7 @@ public class RankingService {
      */
     @Transactional
     public void addPointsToPlayer(@NonNull Long playerId, int pointsToAdd, boolean isVictory) {
+        lockRankings();
         PlayerEntity player = playerRepository.findById(playerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Player not found with id: " + playerId));
 
@@ -102,7 +110,12 @@ public class RankingService {
                     return newRanking;
                 });
 
-        ranking.setPoints(ranking.getPoints() + pointsToAdd);
+        int newPoints = ranking.getPoints() + pointsToAdd;
+        if (newPoints < 0) {
+            throw new IllegalArgumentException("Impossible de retirer " + -pointsToAdd
+                    + " points : ce joueur n'en a que " + ranking.getPoints() + ". Rien n'a été enregistré.");
+        }
+        ranking.setPoints(newPoints);
         if (isVictory) {
             ranking.setVictory(ranking.getVictory() + 1);
         }
@@ -117,6 +130,7 @@ public class RankingService {
      */
     @Transactional
     public void createRankingEntry(@NonNull Long playerId) {
+        lockRankings();
         PlayerEntity player = playerRepository.findById(playerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Player not found with id: " + playerId));
 
@@ -143,6 +157,7 @@ public class RankingService {
     @SuppressWarnings("null")
     @Transactional
     public void deleteRankingEntry(String playerPseudo) {
+        lockRankings();
         PlayerEntity player = playerRepository.findByPseudo(playerPseudo)
                 .orElseThrow(() -> new ResourceNotFoundException("Player not found: " + playerPseudo));
 
@@ -161,21 +176,35 @@ public class RankingService {
     }
 
     /**
-     * Recalculate ranks for all players based on points.
-     * Players with more points get better (lower) rank numbers.
+     * Recalculate ranks for all players, see RankingOrder.
      */
     @SuppressWarnings("null")
     @Transactional
     public void rerankEveryone() {
-        List<RankingEntity> rankings = rankingRepository.findAllByOrderByPointsDesc();
-
-        int rank = 1;
-        for (RankingEntity ranking : rankings) {
-            ranking.setRank(rank++);
-        }
+        List<RankingEntity> rankings = currentStandings().stream()
+                .map(standing -> {
+                    standing.ranking().setRank(standing.rank());
+                    return standing.ranking();
+                })
+                .toList();
 
         rankingRepository.saveAll(rankings);
         eventPublisher.publishEvent(new RankingUpdatedEvent());
+    }
+
+    /**
+     * Keeps every other score change waiting until the end of the current transaction.
+     * A change rewrites the rank of all the players: without it, two changes made together erase each other.
+     */
+    @Transactional
+    public void lockRankings() {
+        rankingRepository.findAllForUpdate();
+    }
+
+    private List<RankingOrder.Standing> currentStandings() {
+        Map<Long, Integer> lastResultPoints = historyRepository.findLastResultOfEachPlayer().stream()
+                .collect(Collectors.toMap(history -> history.getPlayer().getId(), HistoryEntity::getPoints));
+        return RankingOrder.standings(rankingRepository.findAllByOrderByPointsDesc(), lastResultPoints);
     }
 
     /**
@@ -188,6 +217,7 @@ public class RankingService {
      */
     @Transactional
     public void adjustPoints(@NonNull Long playerId, int pointsDelta, int victoryDelta) {
+        lockRankings();
         PlayerEntity player = playerRepository.findById(playerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Player not found with id: " + playerId));
 

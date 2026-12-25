@@ -144,10 +144,13 @@
                             </div>
 
                             <div class="flex flex-col gap-2">
-                                <label for="age" class="text-white font-semibold">Âge (optionnel)</label>
+                                <label for="age" class="text-white font-semibold">Âge *</label>
                                 <p-inputNumber id="age" name="age" [(ngModel)]="player.age" [min]="0" [max]="120"
                                     placeholder="Âge du joueur" />
-                                <small class="text-gray-400">Laissez vide ou à 0 si non applicable</small>
+                                @if (validationErrors['age']) {
+                                <small class="text-red-400">{{ validationErrors['age'] }}</small>
+                                }
+                                <small class="text-gray-400">Mettez 0 si non applicable</small>
                             </div>
 
                             <div class="flex flex-col gap-2">

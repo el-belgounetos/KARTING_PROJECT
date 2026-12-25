@@ -6,6 +6,7 @@ import fr.eb.tournament.dto.TeamDTO;
 import fr.eb.tournament.dto.TeamStatsDTO;
 import fr.eb.tournament.entity.PlayerEntity;
 import fr.eb.tournament.entity.TeamEntity;
+import fr.eb.tournament.exception.ConflictException;
 import fr.eb.tournament.repository.PlayerRepository;
 import fr.eb.tournament.repository.TeamRepository;
 import fr.eb.tournament.mapper.TeamMapper;
@@ -121,7 +122,7 @@ public class TeamService {
             String playerNames = players.stream()
                     .map(PlayerEntity::getPseudo)
                     .collect(Collectors.joining(", "));
-            throw new IllegalStateException("Impossible de supprimer l'équipe car elle contient encore " +
+            throw new ConflictException("Impossible de supprimer l'équipe car elle contient encore " +
                     players.size() + " joueur(s): " + playerNames);
         }
 
@@ -246,7 +247,7 @@ public class TeamService {
         for (TeamEntity team : teams) {
             List<PlayerEntity> players = playerRepository.findByTeamId(team.getId());
             if (!players.isEmpty()) {
-                throw new IllegalStateException(
+                throw new ConflictException(
                         "Impossible de supprimer toutes les équipes car certaines contiennent encore des joueurs. " +
                                 "Veuillez d'abord supprimer ou déplacer les joueurs.");
             }

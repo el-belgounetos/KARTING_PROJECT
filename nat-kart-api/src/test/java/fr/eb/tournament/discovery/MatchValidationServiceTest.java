@@ -1,8 +1,9 @@
 package fr.eb.tournament.discovery;
 
-import fr.eb.tournament.entity.PlayerEntity;
 import fr.eb.tournament.repository.PlayerRepository;
-import fr.eb.tournament.service.RankingService;
+import fr.eb.tournament.service.ResultLine;
+import fr.eb.tournament.service.ResultService;
+import fr.eb.tournament.support.TestFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -13,17 +14,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class MatchValidationServiceTest {
 
+    private static final String STATION = "station-1";
+    private static final String REQUEST = "match-1";
+    private static final long ALICE = 10L;
+    private static final long BOB = 20L;
+    private static final int FIRST_POINTS = 15;
+    private static final int SECOND_POINTS = 12;
+
     @Mock
-    private RankingService rankingService;
+    private ResultService resultService;
     @Mock
     private PlayerRepository playerRepository;
 
@@ -31,46 +39,139 @@ class MatchValidationServiceTest {
 
     @BeforeEach
     void setUp() {
-        validationService = new MatchValidationService(rankingService, playerRepository);
+        validationService = new MatchValidationService(resultService, playerRepository);
     }
 
     @Test
-    void buildDefaultSlotResultsUsesStandardPointsAndFirstPlaceVictory() {
-        List<SlotResultDTO> slots = validationService.buildDefaultSlotResults(
-                4,
-                Map.of("J1", "Alice", "J2", "Bob"),
-                Map.of("J1", 10L));
+    void nothingIsInventedWhenTheGameSentNothing() {
+        MatchResultValidationDTO staged = validationService.getOrCreateStagedResults(
+                STATION, "SMK", 4, Map.of("J1", "Alice"), Map.of("J1", ALICE));
 
-        assertEquals(4, slots.size());
-        assertEquals(15, slots.get(0).getPointsAwarded());
-        assertTrue(slots.get(0).isVictory());
-        assertEquals(10L, slots.get(0).getPlayerId());
-        assertEquals("Bob", slots.get(1).getPlayerName());
-        assertEquals(12, slots.get(1).getPointsAwarded());
+        assertThat(staged.getNotice()).isEqualTo(MatchValidationService.NOTHING_RECEIVED);
+        assertThat(staged.getRequestId()).isNotBlank();
+        assertThat(staged.getResults()).hasSize(4).allSatisfy(slot -> {
+            assertThat(slot.getRank()).isNull();
+            assertThat(slot.getPointsAwarded()).isNull();
+            assertThat(slot.isVictory()).isFalse();
+        });
+        assertThat(staged.getResults().getFirst().getPlayerName()).isEqualTo("Alice");
+        assertThat(staged.getResults().getFirst().getPlayerId()).isEqualTo(ALICE);
+        assertThat(staged.getResults().getLast().getPlayerName()).isNull();
     }
 
     @Test
-    void commitMatchResultsAwardsPointsByIdAndPseudoFallback() {
-        PlayerEntity bob = new PlayerEntity();
-        bob.setId(20L);
-        bob.setPseudo("Bob");
-        when(playerRepository.findByPseudo("Bob")).thenReturn(Optional.of(bob));
+    void anEmptySheetCannotBeCommitted() {
+        MatchResultValidationDTO staged = validationService.getOrCreateStagedResults(
+                STATION, "SMK", 4, Map.of(), Map.of());
 
-        MatchResultValidationDTO dto = MatchResultValidationDTO.builder()
-                .stationId("station-1")
-                .results(List.of(
-                        SlotResultDTO.builder().playerId(10L).pointsAwarded(15).victory(true).build(),
-                        SlotResultDTO.builder().playerName("Bob").pointsAwarded(12).victory(false).build()))
+        assertThatThrownBy(() -> validationService.commitMatchResults(staged))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("aucune manette n'est remplie");
+        verifyNoInteractions(resultService);
+    }
+
+    @Test
+    void commitSendsAllThePlayersInOneRequestByIdOrPseudo() {
+        when(playerRepository.findByPseudo("Bob"))
+                .thenReturn(Optional.of(TestFixtures.playerEntity(BOB, "Bob", null, null)));
+        MatchResultValidationDTO match = match(
+                slot("J1").playerId(ALICE).rank(2).pointsAwarded(SECOND_POINTS).build(),
+                slot("J2").playerName("Bob").rank(1).pointsAwarded(FIRST_POINTS).build(),
+                slot("J3").build());
+
+        validationService.commitMatchResults(match);
+
+        verify(resultService).addResults(REQUEST, List.of(
+                new ResultLine(ALICE, SECOND_POINTS, false, "SNES", null, "Mushroom", null),
+                new ResultLine(BOB, FIRST_POINTS, true, "SNES", null, "Mushroom", null)));
+    }
+
+    @Test
+    void anUnknownPseudoIsReportedAndNothingIsWritten() {
+        when(playerRepository.findByPseudo("Fantome")).thenReturn(Optional.empty());
+
+        assertRefused("Fantome",
+                slot("J1").playerId(ALICE).rank(1).pointsAwarded(FIRST_POINTS).build(),
+                slot("J2").playerName("Fantome").rank(2).pointsAwarded(SECOND_POINTS).build());
+    }
+
+    @Test
+    void anImpossibleMatchIsRefusedBeforeAnythingIsWritten() {
+        SlotResultDTO first = slot("J1").playerId(ALICE).rank(1).pointsAwarded(FIRST_POINTS).build();
+
+        assertRefused("déjà sur une autre manette",
+                first, slot("J2").playerId(ALICE).rank(2).pointsAwarded(SECOND_POINTS).build());
+        assertRefused("déjà donnée à une autre manette",
+                first, slot("J2").playerId(BOB).rank(1).pointsAwarded(SECOND_POINTS).build());
+        assertRefused("il manque la place ou les points", first, slot("J2").playerId(BOB).rank(2).build());
+        assertRefused("aucun joueur n'est affecté",
+                first, slot("J2").rank(2).pointsAwarded(SECOND_POINTS).build());
+        assertRefused("compris entre 0 et",
+                first, slot("J2").playerId(BOB).rank(2).pointsAwarded(-1).build());
+        assertRefused("comprise entre 1 et", slot("J1").playerId(ALICE).rank(0).pointsAwarded(0).build());
+        assertRefused("victoire cochée",
+                slot("J1").playerId(ALICE).rank(2).pointsAwarded(SECOND_POINTS).victory(true).build());
+    }
+
+    @Test
+    void aMatchWithoutIdentifierOrResultsIsRefused() {
+        MatchResultValidationDTO match = match(slot("J1").playerId(ALICE).rank(1).pointsAwarded(1).build());
+        match.setRequestId(null);
+
+        assertThatThrownBy(() -> validationService.commitMatchResults(match)).hasMessageContaining("requestId");
+        assertThatThrownBy(() -> validationService.commitMatchResults(null))
+                .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(resultService);
+    }
+
+    @Test
+    void aLateSecondSendingLeavesTheNextMatchInPlace() {
+        MatchResultValidationDTO first = validationService.getOrCreateStagedResults(
+                STATION, "SMK", 1, Map.of(), Map.of("J1", ALICE));
+        first.getResults().getFirst().setRank(1);
+        first.getResults().getFirst().setPointsAwarded(FIRST_POINTS);
+        validationService.commitMatchResults(first);
+
+        MatchResultValidationDTO next = validationService.getOrCreateStagedResults(
+                STATION, "SMK", 1, Map.of(), Map.of("J1", ALICE));
+        validationService.commitMatchResults(first);
+
+        assertThat(next.getRequestId()).isNotEqualTo(first.getRequestId());
+        assertThat(validationService.getOrCreateStagedResults(STATION, "SMK", 1, Map.of(), Map.of()))
+                .isSameAs(next);
+    }
+
+    @Test
+    void adjustingAMatchKeepsItsIdentifier() {
+        MatchResultValidationDTO staged = validationService.getOrCreateStagedResults(
+                STATION, "SMK", 1, Map.of(), Map.of());
+        MatchResultValidationDTO adjusted = match(slot("J1").playerId(ALICE).build());
+        adjusted.setRequestId(null);
+
+        validationService.stageResults(STATION, adjusted);
+
+        assertThat(adjusted.getRequestId()).isEqualTo(staged.getRequestId());
+    }
+
+    private void assertRefused(String reason, SlotResultDTO... slots) {
+        assertThatThrownBy(() -> validationService.commitMatchResults(match(slots)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(reason)
+                .hasMessageContaining("Rien n'a été enregistré");
+        verifyNoInteractions(resultService);
+    }
+
+    private static SlotResultDTO.SlotResultDTOBuilder slot(String slotId) {
+        return SlotResultDTO.builder().slotId(slotId);
+    }
+
+    private static MatchResultValidationDTO match(SlotResultDTO... slots) {
+        return MatchResultValidationDTO.builder()
+                .requestId(REQUEST)
+                .stationId(STATION)
+                .consoleName("SNES")
+                .stageOrTrack("Mushroom")
+                .results(List.of(slots))
                 .build();
-
-        validationService.commitMatchResults(dto);
-
-        verify(rankingService).addPointsToPlayer(10L, 15, true);
-        verify(rankingService).addPointsToPlayer(20L, 12, false);
-    }
-
-    @Test
-    void commitMatchResultsRejectsNullPayload() {
-        assertThrows(IllegalArgumentException.class, () -> validationService.commitMatchResults(null));
     }
 }

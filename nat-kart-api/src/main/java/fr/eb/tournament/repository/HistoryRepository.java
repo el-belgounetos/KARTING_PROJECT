@@ -3,6 +3,7 @@ package fr.eb.tournament.repository;
 import fr.eb.tournament.entity.HistoryEntity;
 import fr.eb.tournament.entity.PlayerEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -53,4 +54,18 @@ public interface HistoryRepository extends JpaRepository<HistoryEntity, Long> {
      * @return List of matching history entries
      */
     List<HistoryEntity> findByPlayer_Id(Long playerId);
+
+    /**
+     * Find the last result of each player. A negative entry is a correction, not a result.
+     *
+     * @return At most one history entry per player
+     */
+    @Query("""
+            SELECT h FROM HistoryEntity h
+            WHERE h.id IN (
+                SELECT MAX(e.id) FROM HistoryEntity e
+                WHERE e.points >= 0
+                GROUP BY e.player.id)
+            """)
+    List<HistoryEntity> findLastResultOfEachPlayer();
 }

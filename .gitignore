@@ -11,7 +11,9 @@ nat-kart/node_modules/
 *.env
 
 # Logs
-*log*
+logs/
+*.log
+*.log.*
 
 # Compile error
 nat-kart-api/compile-error.txt
@@ -21,8 +23,10 @@ nat-kart-api/target
 # JAR
 *.jar
 
-# Database
+# Database et ses sauvegardes
 *.db
+/data/
+nat-kart-api/data/
 
 # IDE settings
 .vscode/

@@ -1,5 +1,8 @@
 package fr.eb.tournament.discovery;
 
+import fr.eb.tournament.dto.ResultRequestDTO;
+import fr.eb.tournament.entity.ProcessedRequestEntity;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -16,8 +19,17 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 public class MatchResultValidationDTO {
+    /** Identifies the match: sent back unchanged, it makes a second sending harmless. */
+    @Size(max = ProcessedRequestEntity.MAX_ID_LENGTH, message = "L'identifiant du match est trop long")
+    private String requestId;
     private String stationId;
+    @Size(max = ResultRequestDTO.MAX_NAME_LENGTH, message = "Le nom de la console est trop long")
+    private String consoleName;
+    @Size(max = ResultRequestDTO.MAX_NAME_LENGTH, message = "Le titre du jeu est trop long")
     private String gameTitle;
+    @Size(max = ResultRequestDTO.MAX_NAME_LENGTH, message = "Le nom de la coupe est trop long")
     private String stageOrTrack;
+    /** What the organiser has to know about these results, for example that the game sent nothing. */
+    private String notice;
     private List<SlotResultDTO> results;
 }

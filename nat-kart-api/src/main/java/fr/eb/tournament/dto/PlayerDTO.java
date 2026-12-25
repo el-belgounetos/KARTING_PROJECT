@@ -19,6 +19,7 @@ public class PlayerDTO {
     @Size(min = 2, max = 50, message = "Le prénom doit contenir entre 2 et 50 caractères")
     private String firstname;
 
+    @NotNull(message = "L'âge est obligatoire")
     @Min(value = 0, message = "L'âge doit être au minimum 0")
     @Max(value = 150, message = "L'âge doit être au maximum 150")
     private Integer age;

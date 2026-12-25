@@ -86,7 +86,7 @@ public class HistoryService {
     }
 
     /**
-     * Adds a new history entry.
+     * Adds a new history entry without its points. To add a result, use ResultService.
      *
      * @param HistoryDTO The history entry to add
      */
@@ -98,6 +98,8 @@ public class HistoryService {
 
         HistoryEntity entity = toEntity(historyDTO);
         HistoryEntity saved = historyRepository.save(entity);
+        // The last result separates two tied players
+        rankingService.rerankEveryone();
 
         log.debug("Saved history entry with ID: {}", saved.getId());
         log.debug("Total history entries: {}", historyRepository.count());
@@ -120,6 +122,9 @@ public class HistoryService {
         int pointsDelta = -history.getPoints();
         int victoryDelta = history.getVictory() ? -1 : 0;
 
+        // Delete the history entry first: the ranking reads the last result to separate two tied players
+        historyRepository.deleteById((long) id);
+
         // Adjust player's ranking via RankingService (only if player exists)
         PlayerEntity player = history.getPlayer();
         if (player != null) {
@@ -127,9 +132,6 @@ public class HistoryService {
         } else {
             log.warn("History entry #{} has no associated player, skipping ranking adjustment", id);
         }
-
-        // Delete the history entry
-        historyRepository.deleteById((long) id);
 
         log.debug("Deleted history entry #{}", id);
     }

@@ -3,12 +3,15 @@ package fr.eb.tournament.service;
 import fr.eb.tournament.dto.PlayerDTO;
 import fr.eb.tournament.entity.PlayerEntity;
 import fr.eb.tournament.repository.PlayerRepository;
+import fr.eb.tournament.exception.ConflictException;
+import fr.eb.tournament.exception.ResourceNotFoundException;
 import fr.eb.tournament.mapper.PlayerMapper;
 
 import org.springframework.lang.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -66,11 +69,9 @@ public class PlayerService {
      * @param player The player DTO to create
      */
     @SuppressWarnings("null")
+    @Transactional
     public void createPlayer(@NonNull PlayerDTO player) {
-        // Check for duplicates
-        if (playerRepository.existsByPseudoIgnoreCase(player.getPseudo())) {
-            return;
-        }
+        requireFreePseudo(player.getPseudo());
 
         // Save to database (ID is auto-generated)
         PlayerEntity entity = toEntity(player);
@@ -90,6 +91,12 @@ public class PlayerService {
         rankingService.createRankingEntry(saved.getId());
     }
 
+    private void requireFreePseudo(String pseudo) {
+        if (playerRepository.existsByPseudoIgnoreCase(pseudo)) {
+            throw new ConflictException("Le pseudo « " + pseudo + " » est déjà pris. Rien n'a été enregistré.");
+        }
+    }
+
     /**
      * Updates an existing player.
      * Player changes are automatically reflected in rankings via JPA relationship.
@@ -100,8 +107,7 @@ public class PlayerService {
         log.debug("updatePlayer called for ID: {}, Category: {}", playerDTO.getId(), playerDTO.getCategory());
 
         if (playerDTO.getId() == null) {
-            log.error("Cannot update player with null ID");
-            return;
+            throw new IllegalArgumentException("Joueur à modifier non précisé : son identifiant est absent.");
         }
 
         @SuppressWarnings("null")
@@ -109,6 +115,10 @@ public class PlayerService {
         if (optionalPlayer.isPresent()) {
             PlayerEntity player = optionalPlayer.get();
             log.debug("Found player to update: {}", player.getName());
+
+            if (!playerDTO.getPseudo().equalsIgnoreCase(player.getPseudo())) {
+                requireFreePseudo(playerDTO.getPseudo());
+            }
 
             // Handle picture change
             String oldPicture = player.getPicture();
@@ -154,6 +164,9 @@ public class PlayerService {
             // No need to manually sync to ranking - JPA relationship handles it
             // automatically
             log.debug("Player updated - changes automatically reflected in ranking via JPA");
+        } else {
+            throw new ResourceNotFoundException("Joueur introuvable (identifiant " + playerDTO.getId()
+                    + "). Rien n'a été modifié.");
         }
         log.debug("updatePlayer completed");
     }
@@ -204,6 +217,7 @@ public class PlayerService {
     /**
      * Deletes all players and clears rankings.
      */
+    @Transactional
     public void deleteAllPlayers() {
         // IMPORTANT: Delete rankings and history FIRST to avoid foreign key constraint
         // violation
@@ -261,7 +275,7 @@ public class PlayerService {
      *
      * @param picture The picture filename to remove (with or without .png)
      */
-    @org.springframework.transaction.annotation.Transactional
+    @Transactional
     public void removePictureFromPlayers(String picture) {
         String pictureWithPng = picture.endsWith(".png") ? picture : picture + ".png";
         String pictureWithoutPng = picture.replace(".png", "");

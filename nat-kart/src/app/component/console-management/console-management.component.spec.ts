@@ -1,4 +1,8 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { MessageService } from 'primeng/api';
 
 import { ConsoleManagementComponent } from './console-management.component';
 
@@ -8,7 +12,8 @@ describe('ConsoleManagementComponent', () => {
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [ConsoleManagementComponent]
+      imports: [ConsoleManagementComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]), MessageService]
     })
       .compileComponents();
 

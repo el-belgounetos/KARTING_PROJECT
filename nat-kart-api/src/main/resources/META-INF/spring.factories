@@ -1,0 +1,2 @@
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+fr.eb.tournament.config.AdminPasswordFailureAnalyzer

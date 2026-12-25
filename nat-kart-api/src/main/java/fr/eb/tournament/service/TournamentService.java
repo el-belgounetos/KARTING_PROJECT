@@ -29,13 +29,17 @@ public class TournamentService {
      * @return Tournament planning with sessions, groups, and player IDs
      */
     public TournamentPlanningDTO generatePlanning(TournamentRequest request) {
+        requireDistinct(request.getPlayerIds(), "Un joueur est présent deux fois dans la liste.");
+        requireDistinct(request.getConsoles().stream().map(ConsoleConfigDTO::getConsoleId).toList(),
+                "Une console est présente deux fois dans la liste.");
+
         log.info("Generating tournament planning for {} players on {} consoles",
                 request.getPlayerIds().size(), request.getConsoles().size());
 
         // 1. Convert DTOs to internal model
         TournamentConfig config = toTournamentConfig(request);
         Map<Long, Integer> playerIdToIndex = createPlayerIdMapping(request.getPlayerIds());
-        Map<Long, Console> consoleIdToConsole = createConsoleMapping(request.getConsoles());
+        Map<Long, Console> consoleIdToConsole = createConsoleMapping(request.getConsoles(), config.getConsoles());
 
         // 2. Run the planning algorithm
         TournamentPlanningService planningService = new TournamentPlanningService(config);
@@ -49,6 +53,21 @@ public class TournamentService {
         return toPlanningDTO(planning, scoreResult, playerIdToIndex, consoleIdToConsole, config);
     }
 
+    private static void requireDistinct(List<Long> ids, String message) {
+        if (new HashSet<>(ids).size() != ids.size()) {
+            throw new IllegalArgumentException(message);
+        }
+    }
+
+    /**
+     * Number of groups that follow one another on a console during a session.
+     * A session spreads the players over all the consoles: every one of them needs a seat.
+     */
+    private static int groupsPerSession(int players, int consoles, int playersPerGame) {
+        int playersOnConsole = Math.ceilDiv(players, consoles);
+        return Math.ceilDiv(playersOnConsole, playersPerGame);
+    }
+
     /**
      * Converts TournamentRequest to internal TournamentConfig.
      */
@@ -60,18 +79,20 @@ public class TournamentService {
                     return new Console(
                             "Console " + (i + 1), // Name: Console 1, Console 2, etc.
                             configDTO.getJoueursParPartie(),
-                            request.getConsoles().size() // nbGroupes = nbConsoles
-                    );
+                            groupsPerSession(request.getPlayerIds().size(), request.getConsoles().size(),
+                                    configDTO.getJoueursParPartie()));
                 })
                 .toList();
 
         return new TournamentConfig(
                 request.getPlayerIds().size(),
-                request.getNbRelances(),
-                request.getNbIterationsParRelance(),
+                Objects.requireNonNullElse(request.getNbRelances(), TournamentRequest.DEFAULT_NB_RELANCES),
+                Objects.requireNonNullElse(request.getNbIterationsParRelance(),
+                        TournamentRequest.DEFAULT_ITERATIONS_PAR_RELANCE),
                 consoles,
-                request.getDisplayInterval(),
-                request.getEarlyStoppingThreshold());
+                Objects.requireNonNullElse(request.getDisplayInterval(), TournamentRequest.DEFAULT_DISPLAY_INTERVAL),
+                Objects.requireNonNullElse(request.getEarlyStoppingThreshold(),
+                        TournamentRequest.DEFAULT_EARLY_STOPPING_THRESHOLD));
     }
 
     /**
@@ -88,15 +109,10 @@ public class TournamentService {
     /**
      * Creates mapping from console ID to Console object.
      */
-    private Map<Long, Console> createConsoleMapping(List<ConsoleConfigDTO> consoleDTOs) {
+    private Map<Long, Console> createConsoleMapping(List<ConsoleConfigDTO> consoleDTOs, List<Console> consoles) {
         Map<Long, Console> mapping = new HashMap<>();
         for (int i = 0; i < consoleDTOs.size(); i++) {
-            ConsoleConfigDTO dto = consoleDTOs.get(i);
-            Console console = new Console(
-                    "Console " + (i + 1),
-                    dto.getJoueursParPartie(),
-                    consoleDTOs.size());
-            mapping.put(dto.getConsoleId(), console);
+            mapping.put(consoleDTOs.get(i).getConsoleId(), consoles.get(i));
         }
         return mapping;
     }

@@ -42,9 +42,9 @@ export class ApiService {
         return this.http.put<T>(`${this.baseUrl}/${endpoint}`, body);
     }
 
-    delete<T>(endpoint: string): Observable<T | null> {
-        return this.http.delete<T>(`${this.baseUrl}/${endpoint}`)
-            .pipe(this.handleErrorOperator<T>());
+    /** Comme post et put, laisse passer l'erreur : l'appelant ne doit pas annoncer une suppression refusée. */
+    delete<T>(endpoint: string): Observable<T> {
+        return this.http.delete<T>(`${this.baseUrl}/${endpoint}`);
     }
 
     postFormData<T>(endpoint: string, formData: FormData): Observable<T> {
@@ -59,25 +59,24 @@ export class ApiService {
     private handleError(error: HttpErrorResponse) {
         console.error('API Error:', error);
 
-        // Handle validation errors (400 with field-specific errors)
-        if (error.status === 400 && error.error?.errors) {
-            const validationErrors = error.error.errors;
-            const errorMessages = Object.keys(validationErrors)
-                .map(field => `${field}: ${validationErrors[field]}`)
-                .join('\n');
+        this.notificationService.error(
+            'Erreur',
+            this.errorMessage(error, 'Une erreur est survenue lors de la communication avec le serveur.')
+        );
+    }
 
-            this.notificationService.error(
-                'Erreurs de validation',
-                errorMessages,
-                5000
-            );
-        } else {
-            // Handle other errors
-            const errorMessage = error.error?.message || 'Une erreur est survenue lors de la communication avec le serveur.';
-            this.notificationService.error(
-                'Erreur',
-                errorMessage
-            );
+    /** Ce que l'API dit de l'erreur, sinon le texte de remplacement donné par l'appelant. */
+    errorMessage(error: unknown, fallback: string): string {
+        if (!(error instanceof HttpErrorResponse)) {
+            return fallback;
         }
+        if (error.status === 0) {
+            return "Le serveur du tournoi ne répond pas. Vérifiez qu'il est lancé et que cet appareil est sur le même réseau.";
+        }
+        const fieldErrors: Record<string, string> | undefined = error.error?.errors;
+        if (fieldErrors) {
+            return Object.values(fieldErrors).join('\n');
+        }
+        return error.error?.message || error.error?.error || fallback;
     }
 }

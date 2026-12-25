@@ -1,12 +1,14 @@
 import { Component, OnInit, signal, computed, inject, ChangeDetectionStrategy, DestroyRef } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { switchMap } from 'rxjs';
+import { finalize } from 'rxjs';
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { RankingDTO } from '../../dto/rankingDTO';
 import { ConsoleDTO } from '../../dto/consoleDTO';
 import { CupsDTO } from '../../dto/cupsDTO';
 import { HistoryDTO } from '../../dto/historyDTO';
+import { ResultRequestDTO, ResultResponseDTO } from '../../dto/resultDTO';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
@@ -18,6 +20,14 @@ import { ApiService } from '../../services/api.service';
 import { LoadingService } from '../../services/loading.service';
 import { NotificationService } from '../../services/notification.service';
 import { ImageService } from '../../services/image.service';
+
+const REQUEST_ID_BYTES = 16;
+
+/** crypto.randomUUID n'existe pas sur une page ouverte en http par son adresse IP. */
+function newRequestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(REQUEST_ID_BYTES));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
 
 @Component({
   selector: 'app-score-management',
@@ -38,18 +48,17 @@ export class ScoreManagementComponent implements OnInit {
   selectedRank = signal<RankingDTO | null>(null);
   selectedConsole = signal<ConsoleDTO | null>(null);
   selectedCups = signal<CupsDTO | null>(null);
-  valueToAdd = signal<number>(0);
+  valueToAdd = signal<number | null>(0);
   victory = signal<boolean>(false);
   isHistoryVisible = signal<boolean>(true);
 
   // Computed signals for button state
   isUpdateButtonDisabled = computed(() => {
-    const val = this.valueToAdd();
-    const rank = this.selectedRank()?.name;
     const consoleName = this.selectedConsole()?.name;
     const cup = this.selectedCups()?.name;
 
-    return !rank || !consoleName || !cup;
+    // Un champ de points vidé vaut null : rien n'est envoyé à la place de l'organisateur
+    return !this.selectedRank()?.playerId || this.valueToAdd() === null || !consoleName || !cup;
   });
 
   private apiService = inject(ApiService);
@@ -57,6 +66,9 @@ export class ScoreManagementComponent implements OnInit {
   private notificationService = inject(NotificationService);
   public imageService = inject(ImageService);
   private destroyRef = inject(DestroyRef);
+
+  /** Gardé tant que l'envoi n'a pas abouti : renvoyé avec le même numéro, il ne compte qu'une fois. */
+  private requestId = newRequestId();
 
   ngOnInit() {
     this.loadRanks();
@@ -70,8 +82,8 @@ export class ScoreManagementComponent implements OnInit {
         if (ranks) {
           this.ranks.set(ranks);
           const currentRank = this.selectedRank();
-          if (currentRank && currentRank.name) {
-            this.selectKarterByName(currentRank.name);
+          if (currentRank?.playerId) {
+            this.selectKarter(currentRank.playerId);
           } else if (ranks.length > 0) {
             this.selectNewRank(ranks[0]);
           }
@@ -91,63 +103,72 @@ export class ScoreManagementComponent implements OnInit {
   }
 
   selectNewRank(selectedRank: RankingDTO) {
+    if (selectedRank.playerId !== this.selectedRank()?.playerId) {
+      this.requestId = newRequestId();
+    }
     this.selectedRank.set(selectedRank);
     if (selectedRank.playerId) {
       this.loadHistoryForPlayer(selectedRank.playerId);
     }
   }
 
+  /** L'API ajoute les points, la victoire et la ligne d'historique ensemble : le total n'est jamais envoyé. */
   updatePlayer() {
-    const rank = this.selectedRank();
-    if (!this.canUpdate() || !rank) return;
+    const result = this.buildResult();
+    if (!result) return;
 
     this.loadingService.show();
 
-    // Create a copy to update
-    const updatedRank = { ...rank };
-    updatedRank.points += this.valueToAdd();
-    if (this.victory()) updatedRank.victory++;
-
-    // Chain operations: Update Rank -> Save History -> Reset
-    this.apiService.post('ranks', updatedRank)
-      .pipe(
-        takeUntilDestroyed(this.destroyRef),
-        switchMap(() => {
-          const entry = this.createHistoryEntry();
-          return this.apiService.post<HistoryDTO>('history', entry);
-        })
-      )
+    // Pas de takeUntilDestroyed : changer de page ne doit pas interrompre un enregistrement
+    this.apiService.post<ResultResponseDTO>('results', result)
+      .pipe(finalize(() => this.loadingService.hide()))
       .subscribe({
         next: (response) => {
-          this.notificationService.success('Mise à jour réussie', 'Les points ont bien été mis à jour');
-          this.notificationService.info('Historique', 'Historique mis à jour');
+          if (response.alreadyRecorded) {
+            this.notificationService.info('Déjà enregistré', "Ce résultat avait déjà été compté : rien n'a été ajouté.");
+          } else {
+            this.notificationService.success('Résultat enregistré', "Points et historique ont été mis à jour");
+          }
+          this.requestId = newRequestId();
           this.resetForm();
         },
-        error: () => {
-          this.loadingService.hide();
-          this.resetForm();
+        error: (error: unknown) => {
+          // Le formulaire reste rempli : recliquer renvoie le même résultat, compté une seule fois
+          this.notificationService.error(
+            'Points non enregistrés',
+            this.apiService.errorMessage(error, 'Le résultat n\'a pas pu être enregistré. Vous pouvez recliquer.')
+          );
+          if (error instanceof HttpErrorResponse && error.status === HttpStatusCode.Conflict) {
+            // Un premier envoi avait abouti sans que la réponse arrive : montrer ce qui est enregistré
+            this.requestId = newRequestId();
+            this.loadRanks();
+          }
         }
       });
   }
 
-  private createHistoryEntry(): HistoryDTO {
+  private buildResult(): ResultRequestDTO | null {
+    const playerId = this.selectedRank()?.playerId;
+    const points = this.valueToAdd();
+    const console = this.selectedConsole();
+    const cup = this.selectedCups();
+    if (!playerId || points === null || !console || !cup) {
+      return null;
+    }
     return {
-      // id is auto-generated
-      id: 0,
-      player: this.selectedRank()!,
-      console: this.selectedConsole()!,
-      cups: this.selectedCups()!,
-      points: this.valueToAdd(),
-      victory: this.victory()
+      requestId: this.requestId,
+      playerId,
+      points,
+      victory: this.victory(),
+      consoleName: console.name,
+      consolePicture: console.picture,
+      cupName: cup.name,
+      cupPicture: cup.picture
     };
   }
 
-  private canUpdate(): boolean {
-    return !this.isUpdateButtonDisabled();
-  }
-
-  private selectKarterByName(name: string) {
-    const karter = this.ranks().find(rank => rank.name === name);
+  private selectKarter(playerId: number) {
+    const karter = this.ranks().find(rank => rank.playerId === playerId);
     if (karter && karter.playerId) {
       this.selectedRank.set(karter);
       this.loadHistoryForPlayer(karter.playerId);
@@ -198,7 +219,6 @@ export class ScoreManagementComponent implements OnInit {
   private resetForm() {
     this.loadRanks();
     this.valueToAdd.set(0);
-    this.loadingService.hide();
     this.victory.set(false);
     this.selectedCups.set(null);
     this.selectedConsole.set(null);
@@ -209,14 +229,16 @@ export class ScoreManagementComponent implements OnInit {
   }
 
   deleteHistory(entry: HistoryDTO) {
-    this.apiService.delete(`history/${entry.id}`)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(response => {
-        if (response !== null) {
-          this.notificationService.info('Historique', 'Ligne supprimée');
-        }
+    this.apiService.delete(`history/${entry.id}`).subscribe({
+      next: () => {
+        this.notificationService.info('Historique', 'Ligne supprimée, points retirés');
         this.resetForm();
-      });
+      },
+      error: (error: unknown) => this.notificationService.error(
+        'Ligne non supprimée',
+        this.apiService.errorMessage(error, "La ligne d'historique n'a pas pu être supprimée.")
+      )
+    });
   }
 
   toggleHistory() {

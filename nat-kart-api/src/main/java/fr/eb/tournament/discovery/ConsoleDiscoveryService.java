@@ -33,6 +33,8 @@ public class ConsoleDiscoveryService {
     public static final String DEFAULT_MANUAL_CONSOLE_TYPE = "Console Manuelle";
     public static final String DEFAULT_MANUAL_STATION_PREFIX = "Poste ";
     public static final String DEFAULT_DISCIPLINE = "RACING";
+    public static final String UNKNOWN_CONSOLE = "Console inconnue";
+    public static final String UNKNOWN_GAME = "Jeu inconnu";
     public static final String DEFAULT_OFFLINE_HOST = "offline";
     public static final int OFFLINE_PORT = 0;
 
@@ -109,49 +111,82 @@ public class ConsoleDiscoveryService {
         }
     }
 
-    public void processBeaconPayload(String payload, String fallbackIp) {
+    /**
+     * Reads a UDP beacon. Anything on the network can reach this port: a bad packet is ignored.
+     */
+    public void processBeaconPayload(String payload, String senderIp) {
         try {
-            Map<String, Object> data = objectMapper.readValue(payload, new TypeReference<>() {});
-            String stationId = (String) data.getOrDefault("station_id", "station-" + fallbackIp);
-            int port = data.containsKey("port") ? ((Number) data.get("port")).intValue() : DEFAULT_STATION_PORT;
-            String host = (String) data.getOrDefault("host", fallbackIp);
-            String consoleId = (String) data.getOrDefault("console_id", "UNKNOWN");
-            String consoleName = (String) data.getOrDefault("console_name", consoleId);
-            String gameTitle = (String) data.getOrDefault("game_title", "Unknown Game");
-            String discipline = (String) data.getOrDefault("discipline", DEFAULT_DISCIPLINE);
-
-            Instant now = Instant.now();
-
-            consoleRegistry.compute(stationId, (id, existing) -> {
-                if (existing == null) {
-                    log.info("[DISCOVERY] Discovered new console: {} ({} - {}) at {}:{}", stationId, consoleName, gameTitle, host, port);
-                    return DiscoveredConsoleDTO.builder()
-                            .stationId(stationId)
-                            .stationName(stationId)
-                            .ipAddress(host)
-                            .port(port)
-                            .detectedConsoleType(consoleName)
-                            .detectedGameTitle(gameTitle)
-                            .detectedDiscipline(discipline)
-                            .status(STATUS_DISCOVERED)
-                            .confirmedConsoleType(consoleName)
-                            .confirmedDiscipline(discipline)
-                            .playerSlots(new HashMap<>())
-                            .playerSlotIds(new HashMap<>())
-                            .firstSeen(now)
-                            .lastSeen(now)
-                            .latestTelemetry(Collections.emptyMap())
-                            .build();
-                } else {
-                    existing.setLastSeen(now);
-                    existing.setDetectedConsoleType(consoleName);
-                    existing.setDetectedGameTitle(gameTitle);
-                    return existing;
-                }
-            });
+            Map<String, Object> beacon = objectMapper.readValue(payload, new TypeReference<>() {});
+            registerBeacon(beacon, senderIp);
         } catch (Exception e) {
             log.debug("[DISCOVERY] Invalid beacon received: {}", e.getMessage());
         }
+    }
+
+    /**
+     * Registers a station or refreshes the one already known, for the UDP and the HTTP beacons.
+     * Names are read in snake_case (the live service) and in camelCase (the names of this API).
+     * A known station keeps its approval and its players.
+     *
+     * @throws IllegalArgumentException when the station does not say who it is: none is invented
+     */
+    public void registerBeacon(Map<String, Object> beacon, String senderIp) {
+        String stationId = text(beacon, "station_id", "stationId")
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Balise refusée : l'identifiant du poste (station_id) est absent."));
+        Optional<String> host = text(beacon, "host", "ip_address", "ipAddress");
+        Optional<Integer> port = number(beacon, "port");
+        Optional<String> consoleName = text(beacon, "console_name", "consoleName", "detectedConsoleType",
+                "console_id", "consoleId");
+        Optional<String> gameTitle = text(beacon, "game_title", "gameTitle", "detectedGameTitle");
+        Optional<String> discipline = text(beacon, "discipline", "detectedDiscipline");
+        Instant now = Instant.now();
+
+        consoleRegistry.compute(stationId, (id, known) -> {
+            if (known == null) {
+                log.info("[DISCOVERY] Discovered new console: {} at {}", stationId, host.orElse(senderIp));
+                return DiscoveredConsoleDTO.builder()
+                        .stationId(stationId)
+                        .stationName(text(beacon, "station_name", "stationName").orElse(stationId))
+                        .ipAddress(host.orElse(senderIp))
+                        .port(port.orElse(DEFAULT_STATION_PORT))
+                        .detectedConsoleType(consoleName.orElse(UNKNOWN_CONSOLE))
+                        .detectedGameTitle(gameTitle.orElse(UNKNOWN_GAME))
+                        .detectedDiscipline(discipline.orElse(DEFAULT_DISCIPLINE))
+                        .status(STATUS_DISCOVERED)
+                        .confirmedConsoleType(consoleName.orElse(UNKNOWN_CONSOLE))
+                        .confirmedDiscipline(discipline.orElse(DEFAULT_DISCIPLINE))
+                        .playerSlots(new HashMap<>())
+                        .playerSlotIds(new HashMap<>())
+                        .firstSeen(now)
+                        .lastSeen(now)
+                        .latestTelemetry(Collections.emptyMap())
+                        .build();
+            }
+            known.setLastSeen(now);
+            host.ifPresent(known::setIpAddress);
+            port.ifPresent(known::setPort);
+            consoleName.ifPresent(known::setDetectedConsoleType);
+            gameTitle.ifPresent(known::setDetectedGameTitle);
+            if (STATUS_DISCOVERED.equals(known.getStatus())) {
+                // Nobody has confirmed it yet: follow the game that has just been started
+                consoleName.ifPresent(known::setConfirmedConsoleType);
+            }
+            return known;
+        });
+    }
+
+    private static Optional<String> text(Map<String, Object> beacon, String... names) {
+        return Arrays.stream(names)
+                .map(beacon::get)
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .filter(value -> !value.isBlank())
+                .findFirst();
+    }
+
+    private static Optional<Integer> number(Map<String, Object> beacon, String name) {
+        return beacon.get(name) instanceof Number value ? Optional.of(value.intValue()) : Optional.empty();
     }
 
     public List<DiscoveredConsoleDTO> getAllDiscoveredConsoles() {
@@ -201,6 +236,7 @@ public class ConsoleDiscoveryService {
                 .stationId(stationId)
                 .gameTitle("Session Manuelle")
                 .stageOrTrack(MatchValidationService.DEFAULT_STAGE_TITLE)
+                .notice(MatchValidationService.NOTHING_RECEIVED)
                 .results(initialSlots)
                 .build());
 
@@ -280,20 +316,10 @@ public class ConsoleDiscoveryService {
             throw new IllegalArgumentException("Validation results cannot be null");
         }
         DiscoveredConsoleDTO console = consoleRegistry.get(validationDTO.getStationId());
+        if (console != null && validationDTO.getConsoleName() == null) {
+            validationDTO.setConsoleName(console.getConfirmedConsoleType());
+        }
         matchValidationService.commitMatchResults(validationDTO);
         return console;
-    }
-
-    public void registerManual(DiscoveredConsoleDTO consoleDTO) {
-        if (consoleDTO.getStationId() == null || consoleDTO.getStationId().isBlank()) {
-            consoleDTO.setStationId("station-" + System.currentTimeMillis());
-        }
-        Instant now = Instant.now();
-        consoleDTO.setFirstSeen(now);
-        consoleDTO.setLastSeen(now);
-        if (consoleDTO.getStatus() == null) {
-            consoleDTO.setStatus(STATUS_DISCOVERED);
-        }
-        consoleRegistry.put(consoleDTO.getStationId(), consoleDTO);
     }
 }

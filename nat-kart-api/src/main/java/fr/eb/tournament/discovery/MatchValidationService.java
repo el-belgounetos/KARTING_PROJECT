@@ -1,49 +1,47 @@
 package fr.eb.tournament.discovery;
 
+import fr.eb.tournament.entity.PlayerEntity;
 import fr.eb.tournament.repository.PlayerRepository;
-import fr.eb.tournament.service.RankingService;
+import fr.eb.tournament.service.ResultLine;
+import fr.eb.tournament.service.ResultService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Service managing staged session results, score adjustments, and point distribution.
- * SOLID (SRP): Responsible solely for match scoring lifecycle (staging, adjustment, final validation).
- * DRY: Centralizes slot result generation and points assignment. Zero magic numbers.
+ * It never proposes a rank or points by itself: a value the game did not send stays empty.
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class MatchValidationService {
 
     public static final int DEFAULT_SLOTS_COUNT = 4;
     public static final int FIRST_PLACE_RANK = 1;
+    public static final int MAX_RANK = 8;
+    public static final int MAX_POINTS_PER_MATCH = 100;
     public static final String DEFAULT_SLOT_PREFIX = "J";
     public static final String DEFAULT_STAGE_TITLE = "Session de Tournoi";
-    public static final String DEFAULT_CHARACTER_NAME = "Manuel";
-    public static final String DEFAULT_PLAYER_FALLBACK_PREFIX = "Joueur ";
+    public static final String DEFAULT_CONSOLE_NAME = "Console non précisée";
+    public static final String NOTHING_RECEIVED =
+            "Rien n'a été reçu du jeu : saisissez la place et les points de chaque joueur.";
 
-    /**
-     * Standard tournament point distribution by finishing rank (1st to 8th).
-     */
-    public static final int[] DEFAULT_POINTS_DISTRIBUTION = {15, 12, 10, 8, 7, 6, 5, 4};
-
-    private final RankingService rankingService;
+    private final ResultService resultService;
     private final PlayerRepository playerRepository;
     private final Map<String, MatchResultValidationDTO> stagedResults = new ConcurrentHashMap<>();
 
-    public MatchValidationService(
-            @Lazy RankingService rankingService,
-            @Lazy PlayerRepository playerRepository) {
-        this.rankingService = rankingService;
-        this.playerRepository = playerRepository;
-    }
-
     /**
-     * Generates a standardized list of slot results based on assigned player mappings.
-     * Prevents duplicate slot creation logic (DRY).
+     * Lists the controllers with the player assigned to each one, without any result.
      */
     public List<SlotResultDTO> buildDefaultSlotResults(
             int slotCount,
@@ -55,29 +53,19 @@ public class MatchValidationService {
         Map<String, Long> safeSlotIds = playerSlotIds != null ? playerSlotIds : Collections.emptyMap();
 
         List<SlotResultDTO> results = new ArrayList<>(totalSlots);
-        for (int i = 0; i < totalSlots; i++) {
-            int rank = i + 1;
-            String slotKey = DEFAULT_SLOT_PREFIX + rank;
-            String playerName = safeSlots.getOrDefault(slotKey, DEFAULT_PLAYER_FALLBACK_PREFIX + rank);
-            Long playerId = safeSlotIds.get(slotKey);
-            int points = (i < DEFAULT_POINTS_DISTRIBUTION.length) ? DEFAULT_POINTS_DISTRIBUTION[i] : 0;
-            boolean victory = (rank == FIRST_PLACE_RANK);
-
+        for (int slot = 1; slot <= totalSlots; slot++) {
+            String slotKey = DEFAULT_SLOT_PREFIX + slot;
             results.add(SlotResultDTO.builder()
                     .slotId(slotKey)
-                    .characterName(DEFAULT_CHARACTER_NAME)
-                    .playerName(playerName)
-                    .playerId(playerId)
-                    .rank(rank)
-                    .pointsAwarded(points)
-                    .victory(victory)
+                    .playerName(safeSlots.get(slotKey))
+                    .playerId(safeSlotIds.get(slotKey))
                     .build());
         }
         return results;
     }
 
     /**
-     * Retrieves existing staged results for a console or generates default results.
+     * Retrieves existing staged results for a console, or an empty sheet to fill in.
      */
     public MatchResultValidationDTO getOrCreateStagedResults(
             String stationId,
@@ -86,44 +74,141 @@ public class MatchValidationService {
             Map<String, String> playerSlots,
             Map<String, Long> playerSlotIds) {
 
-        return stagedResults.computeIfAbsent(stationId, id -> {
-            List<SlotResultDTO> slots = buildDefaultSlotResults(slotCount, playerSlots, playerSlotIds);
-            return MatchResultValidationDTO.builder()
-                    .stationId(stationId)
-                    .gameTitle(gameTitle != null ? gameTitle : "Session de Jeu")
-                    .stageOrTrack(DEFAULT_STAGE_TITLE)
-                    .results(slots)
-                    .build();
+        return stagedResults.computeIfAbsent(stationId, id -> MatchResultValidationDTO.builder()
+                .requestId(newRequestId())
+                .stationId(stationId)
+                .gameTitle(gameTitle != null ? gameTitle : "Session de Jeu")
+                .stageOrTrack(DEFAULT_STAGE_TITLE)
+                .notice(NOTHING_RECEIVED)
+                .results(buildDefaultSlotResults(slotCount, playerSlots, playerSlotIds))
+                .build());
+    }
+
+    /**
+     * Explicitly stages results for a station. Adjusting a match keeps its identifier.
+     */
+    public void stageResults(String stationId, MatchResultValidationDTO results) {
+        if (stationId == null || results == null) {
+            return;
+        }
+        stagedResults.compute(stationId, (id, previous) -> {
+            if (isBlank(results.getRequestId())) {
+                results.setRequestId(previous != null ? previous.getRequestId() : newRequestId());
+            }
+            return results;
         });
     }
 
     /**
-     * Explicitly stages results for a station.
+     * Validates scores and commits tournament points to players: all of them or none.
+     *
+     * @return false when this match had already been committed: nothing is added
      */
-    public void stageResults(String stationId, MatchResultValidationDTO results) {
-        if (stationId != null && results != null) {
-            stagedResults.put(stationId, results);
+    public boolean commitMatchResults(MatchResultValidationDTO match) {
+        if (match == null || match.getResults() == null) {
+            throw new IllegalArgumentException("Aucun résultat à valider.");
         }
+        String requestId = match.getRequestId();
+        if (isBlank(requestId)) {
+            throw new IllegalArgumentException("Identifiant du match absent (requestId) : "
+                    + "rechargez les résultats du poste avant de valider.");
+        }
+
+        boolean added = resultService.addResults(requestId, toResultLines(match));
+        if (match.getStationId() != null) {
+            // Only this match: a late second sending must not erase the next one
+            stagedResults.computeIfPresent(match.getStationId(),
+                    (id, staged) -> requestId.equals(staged.getRequestId()) ? null : staged);
+        }
+        log.info("[SCORING] Match {} of station {}: {}", requestId, match.getStationId(),
+                added ? "points awarded" : "already recorded");
+        return added;
     }
 
     /**
-     * Validates scores and commits tournament points to players.
+     * Checks the whole match before anything is written.
      */
-    public void commitMatchResults(MatchResultValidationDTO validationDTO) {
-        if (validationDTO == null || validationDTO.getResults() == null) {
-            throw new IllegalArgumentException("Validation results cannot be null");
-        }
+    private List<ResultLine> toResultLines(MatchResultValidationDTO match) {
+        String consoleName = firstNonBlank(match.getConsoleName(), DEFAULT_CONSOLE_NAME);
+        String cupName = firstNonBlank(match.getStageOrTrack(), match.getGameTitle(), DEFAULT_STAGE_TITLE);
+        Set<Long> players = new HashSet<>();
+        Set<Integer> ranks = new HashSet<>();
+        List<ResultLine> lines = new ArrayList<>();
 
-        for (SlotResultDTO slot : validationDTO.getResults()) {
-            if (slot.getPlayerId() != null) {
-                rankingService.addPointsToPlayer(slot.getPlayerId(), slot.getPointsAwarded(), slot.isVictory());
-            } else if (slot.getPlayerName() != null && !slot.getPlayerName().isBlank()) {
-                playerRepository.findByPseudo(slot.getPlayerName()).ifPresent(player ->
-                        rankingService.addPointsToPlayer(player.getId(), slot.getPointsAwarded(), slot.isVictory())
-                );
+        for (SlotResultDTO slot : match.getResults()) {
+            if (isEmpty(slot)) {
+                continue;
+            }
+            requireValidScore(slot);
+            Long playerId = resolvePlayerId(slot);
+            if (!players.add(playerId)) {
+                throw refused(slot, "ce joueur est déjà sur une autre manette");
+            }
+            if (!ranks.add(slot.getRank())) {
+                throw refused(slot, "la place " + slot.getRank() + " est déjà donnée à une autre manette");
+            }
+            lines.add(new ResultLine(playerId, slot.getPointsAwarded(), slot.getRank() == FIRST_PLACE_RANK,
+                    consoleName, null, cupName, null));
+        }
+        if (lines.isEmpty()) {
+            throw new IllegalArgumentException("Aucun résultat à valider : aucune manette n'est remplie.");
+        }
+        return lines;
+    }
+
+    private static boolean isEmpty(SlotResultDTO slot) {
+        return slot.getPlayerId() == null && isBlank(slot.getPlayerName())
+                && slot.getRank() == null && slot.getPointsAwarded() == null && !slot.isVictory();
+    }
+
+    private static void requireValidScore(SlotResultDTO slot) {
+        Integer rank = slot.getRank();
+        Integer points = slot.getPointsAwarded();
+        if (rank == null || points == null) {
+            throw refused(slot, "il manque la place ou les points");
+        }
+        if (rank < FIRST_PLACE_RANK || rank > MAX_RANK) {
+            throw refused(slot, "la place doit être comprise entre " + FIRST_PLACE_RANK + " et " + MAX_RANK);
+        }
+        if (points < 0 || points > MAX_POINTS_PER_MATCH) {
+            throw refused(slot, "les points doivent être compris entre 0 et " + MAX_POINTS_PER_MATCH);
+        }
+        if (slot.isVictory() && rank != FIRST_PLACE_RANK) {
+            throw refused(slot, "victoire cochée pour la place " + rank);
+        }
+    }
+
+    private Long resolvePlayerId(SlotResultDTO slot) {
+        if (slot.getPlayerId() != null) {
+            return slot.getPlayerId();
+        }
+        if (isBlank(slot.getPlayerName())) {
+            throw refused(slot, "aucun joueur n'est affecté");
+        }
+        return playerRepository.findByPseudo(slot.getPlayerName())
+                .map(PlayerEntity::getId)
+                .orElseThrow(() -> refused(slot, "aucun joueur inscrit ne s'appelle « " + slot.getPlayerName() + " »"));
+    }
+
+    private static IllegalArgumentException refused(SlotResultDTO slot, String reason) {
+        return new IllegalArgumentException("Manette " + firstNonBlank(slot.getSlotId(), "sans numéro")
+                + " : " + reason + ". Rien n'a été enregistré.");
+    }
+
+    private static String newRequestId() {
+        return UUID.randomUUID().toString();
+    }
+
+    private static boolean isBlank(String text) {
+        return text == null || text.isBlank();
+    }
+
+    private static String firstNonBlank(String... candidates) {
+        for (String candidate : candidates) {
+            if (!isBlank(candidate)) {
+                return candidate;
             }
         }
-        stagedResults.remove(validationDTO.getStationId());
-        log.info("[SCORING] Validated and awarded tournament points for station: {}", validationDTO.getStationId());
+        return null;
     }
 }

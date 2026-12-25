@@ -62,14 +62,15 @@ export class RankingComponent implements OnInit {
           return;
         }
         const ranksData = Array.isArray(payload) ? payload : (payload.ranks ?? []);
-        this.ranks.set(this.rankingService.sortByRanking(ranksData));
+        this.ranks.set(ranksData);
       });
       return;
     }
 
     this.apiService.get<RankingDTO[]>('ranks').subscribe(ranksData => {
       if (ranksData) {
-        this.ranks.set(this.rankingService.sortByRanking(ranksData));
+        // Ordre et rangs viennent de l'API, seule à connaître la règle des égalités
+        this.ranks.set(ranksData);
       }
     });
   }

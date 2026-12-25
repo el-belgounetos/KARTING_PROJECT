@@ -19,7 +19,7 @@ public class SlotResultDTO {
     private String characterName;   // e.g. "Mario", "Bowser", "Ryu", "Fox"
     private Long playerId;          // Registered tournament player ID
     private String playerName;      // Tournament player pseudo/name
-    private int rank;               // 1 for 1st, 2 for 2nd...
-    private int pointsAwarded;      // Points calculated for this finish
+    private Integer rank;           // 1 for 1st, 2 for 2nd... null while nobody has given it
+    private Integer pointsAwarded;  // Points for this finish, null while nobody has given them
     private boolean victory;        // True if winner of the round/race
 }

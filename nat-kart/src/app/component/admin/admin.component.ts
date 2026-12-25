@@ -196,11 +196,11 @@ export class AdminComponent implements OnInit {
                             this.loading.set(false);
                             this.loadStats();
                         },
-                        error: () => {
+                        error: (error: unknown) => {
                             this.loading.set(false);
                             this.notificationService.error(
                                 'Erreur',
-                                'Erreur lors de la réinitialisation'
+                                this.apiService.errorMessage(error, 'Erreur lors de la réinitialisation')
                             );
                         }
                     });
@@ -266,11 +266,11 @@ export class AdminComponent implements OnInit {
                             this.loading.set(false);
                             this.loadTeamStats();
                         },
-                        error: () => {
+                        error: (error: unknown) => {
                             this.loading.set(false);
                             this.notificationService.error(
                                 'Erreur',
-                                'Erreur lors de la réinitialisation'
+                                this.apiService.errorMessage(error, 'Erreur lors de la réinitialisation')
                             );
                         }
                     });
@@ -425,9 +425,10 @@ export class AdminComponent implements OnInit {
                     this.planningLoading.set(false);
                     this.notificationService.success('Planning', 'Planning généré avec succès !');
                 },
-                error: () => {
+                error: (error: unknown) => {
                     this.planningLoading.set(false);
-                    this.notificationService.error('Planning', 'Erreur lors de la génération du planning.');
+                    this.notificationService.error('Planning',
+                        this.apiService.errorMessage(error, 'Erreur lors de la génération du planning.'));
                 }
             });
     }

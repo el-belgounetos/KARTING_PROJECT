@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
 public class Console {
     private String nom; // "Switch 1", "Switch 2"
     private int joueursParPartie; // 3 or 4 players per game
-    private int nbGroupes; // Number of groups (2, 3, etc.)
+    private int nbGroupes; // Number of groups per session (2, 3, etc.)
     private String couleur; // Color for display (optional)
 
     public Console(String nom, int joueursParPartie, int nbGroupes) {
